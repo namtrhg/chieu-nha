@@ -139,7 +139,7 @@ export function createGame({ times = {} } = {}) {
         let target;
         if (m.mode === 'create') target = newRoom(false, game);
         else if (m.mode === 'quick') {
-          target = [...rooms.values()].find((r) => r.isPublic && r.nextGame === game && r.players.length < MAX_PLAYERS) || newRoom(true, game);
+          target = [...rooms.values()].find((r) => r.isPublic && r.nextGame === game && r.players.length < (GAMES[game].seats || MAX_PLAYERS)) || newRoom(true, game);
         } else {
           target = rooms.get(clean(m.code, 8).toUpperCase());
           if (!target) return fail('Không có bàn với mã này. Kiểm tra lại mã hoặc tạo bàn mới.');
@@ -158,12 +158,15 @@ export function createGame({ times = {} } = {}) {
       const isHost = room.host === player;
       switch (m.t) {
         case 'start': return room.start();
-        case 'bet': return room.bet(player, m.amount);
+        case 'bet': return room.bet(player, m.amount, m.doors);
         case 'skip': return room.skip(player);
         case 'show': return room.show(player);
-        case 'hit': return room.hit(player);
-        case 'stand': return room.stand(player);
-        case 'check': return room.checkOne(player, m.id);
+        case 'hit': return room.hit(player, m.hand);
+        case 'stand': return room.stand(player, m.hand);
+        case 'check': return room.checkOne(player, m.id, m.hand);
+        case 'play': return room.play(player, m.cards);
+        case 'pass': return room.pass(player);
+        case 'setStake': return isHost && room.setStake(m.amount);
         case 'setGame': return isHost && room.setGame(m.game);
         case 'resetBook': return isHost && room.resetBook();
         case 'addBot': return void (isHost && room.addBot());

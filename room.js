@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { GAMES, NOTES, validBet, nextBanker, PLAYER_MIN, DEALER_MIN, MAX_CARDS } from './shared/rules.js';
+import { GAMES, NOTES, STAKES, validBet, nextBanker, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS } from './shared/rules.js';
+import { TienLen, suggest } from './shared/tienlen.js';
 
 export const MAX_PLAYERS = 8;
 const HISTORY = 200;
@@ -7,21 +8,27 @@ const HISTORY = 200;
 const BOTS = [['Cô Tấm', 2], ['Chú Cuội', 1], ['Bà Tám', 0], ['Anh Tèo', 3], ['Thị Nở', 4], ['Bác Ba Phi', 5], ['Cậu Vàng', 6], ['Chị Dậu', 7]];
 
 export const DEFAULT_TIMES = {
-  bet: 25000, peek: 30000, play: 35000, dealer: 40000, result: 9000,
+  bet: 25000, peek: 30000, play: 35000, dealer: 40000, turn: 25000, result: 9000,
+  door: 15000, // xì dách: thêm giờ cho mỗi cửa từ cửa thứ hai
+  deal: 2500,  // tiến lên: chờ chia xong 13 lá mới tính giờ
   grace: 300000, // điện thoại hay khoá màn hình: giữ chỗ 5 phút
   botBet: [800, 3000], botShow: [5000, 12000], botAct: [1200, 2600],
 };
-const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', result: 'result' };
-const DEALT = ['peek', 'play', 'dealer'];
+const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', result: 'result' };
+const DEALT = ['peek', 'play', 'dealer', 'turn'];
 
 export class Room {
   constructor(code, { game = 'bacay', isPublic, times, onEmpty }) {
     Object.assign(this, { code, game, nextGame: game, isPublic, times, onEmpty });
     this.players = [];
-    this.phase = 'waiting'; // waiting → betting → (3 cây: peek | xì dách: play → dealer) → result
+    this.phase = 'waiting'; // waiting → betting → (3 cây: peek | xì dách: play → dealer | tiến lên: turn) → result
     this.round = 0;
     this.bankerId = null;
+    this.stake = this.nextStake = STAKES[0]; // tiến lên: mức cược chung
+    this.tl = null;
+    this.lastWinner = null;
     this.deadline = 0;
+    this.total = 0;
     this.timer = null;
     this.botTimers = new Set();
     this.deck = [];
@@ -40,7 +47,7 @@ export class Room {
     if (used.has(look)) look = [...Array(MAX_PLAYERS).keys()].find((i) => !used.has(i));
     const p = {
       id: randomUUID().slice(0, 8), token: randomUUID(), name, ws, bot, look,
-      left: false, graceTimer: null, ...this.blank(),
+      left: false, graceTimer: null, sat: 0, place: 9, ...this.blank(),
     };
     this.players.push(p);
     this.broadcast();
@@ -49,7 +56,8 @@ export class Room {
   }
 
   blank() {
-    return { bet: 0, cards: null, inRound: false, shown: false, done: false, checked: false, against: null, delta: 0 };
+    // hands: các tay bài đang giữ; xì dách đặt nhiều cửa thì có nhiều tay
+    return { bet: 0, doors: 1, hands: null, inRound: false, delta: 0 };
   }
 
   addBot() {
@@ -90,13 +98,13 @@ export class Room {
     if (!(p.inRound && (DEALT.includes(this.phase) || this.phase === 'result'))) this.players = this.players.filter((q) => q !== p);
     if (!this.players.some((q) => !q.bot && !q.left)) return this.destroy();
 
-    if (this.phase === 'peek' && p.inRound) p.shown = true;
+    if (this.phase === 'peek' && p.inRound) p.hands[0].shown = true;
     else if (this.phase === 'play' && p.inRound && p.id !== this.bankerId) this.autoPlay(p);
     else if (this.phase === 'dealer' && p.id === this.bankerId) return this.autoDealer();
     else if (this.phase === 'betting') {
       const active = this.active;
       if (active.length < 2) this.toWaiting();
-      else if (this.bankerId === p.id) {
+      else if (this.rules.role && this.bankerId === p.id) {
         this.bankerId = active[0].id;
         active[0].bet = 0;
       }
@@ -122,11 +130,12 @@ export class Room {
   }
 
   // ---------- vòng chơi ----------
-  setPhase(phase, next) {
+  setPhase(phase, next, extra = 0) {
     clearTimeout(this.timer);
     this.clearBots();
     this.phase = phase;
-    const ms = this.times[PHASE_TIME[phase]] || 0;
+    const base = this.times[PHASE_TIME[phase]] || 0;
+    const ms = this.total = base && base + extra;
     this.deadline = ms ? Date.now() + ms : 0;
     if (ms) this.timer = setTimeout(next, ms);
   }
@@ -144,6 +153,9 @@ export class Room {
   toWaiting() {
     this.setPhase('waiting');
     this.game = this.nextGame;
+    this.stake = this.nextStake;
+    this.tl = null;
+    if (!this.rules.role) this.bankerId = null;
     this.players = this.players.filter((p) => !p.left);
     for (const p of this.players) Object.assign(p, this.blank());
   }
@@ -161,23 +173,26 @@ export class Room {
 
   newRound() {
     this.toWaiting();
-    const ready = this.players.filter((p) => p.bot || p.ws);
+    let ready = this.players.filter((p) => p.bot || p.ws);
     if (ready.length < 2 || ready.every((p) => p.bot)) return this.broadcast();
 
     this.round++;
-    for (const p of ready) p.inRound = true;
-    if (!ready.some((p) => p.id === this.bankerId)) this.bankerId = ready[randomInt(ready.length)].id;
+    if (this.rules.seats) ready = this.pickSeats(ready);
+    for (const p of ready) { p.inRound = true; p.sat = this.round; }
+    if (this.rules.role && !ready.some((p) => p.id === this.bankerId)) this.bankerId = ready[randomInt(ready.length)].id;
 
     this.setPhase('betting', () => this.deal());
     for (const p of ready.filter((q) => q.bot)) {
-      this.later(this.times.botBet, () => this.bet(p, NOTES[randomInt(4)]));
+      this.later(this.times.botBet, () => this.bet(p, this.rules.role ? NOTES[randomInt(4)] : this.stake, randomInt(3) ? 1 : 2));
     }
     this.broadcast();
   }
 
-  bet(p, amount) {
+  bet(p, amount, doors = 1) {
     if (this.phase !== 'betting' || !p.inRound || p.id === this.bankerId || p.bet || !validBet(amount)) return;
+    if (!this.rules.role && amount !== this.stake) return;
     p.bet = amount;
+    if (this.game === 'xidach' && Number.isInteger(doors)) p.doors = Math.min(MAX_DOORS, Math.max(1, doors));
     this.broadcast();
     this.checkProgress();
   }
@@ -194,30 +209,37 @@ export class Room {
     for (const p of this.players) if (!p.bet && p.id !== this.bankerId) p.inRound = false;
     if (this.active.length < 2) {
       this.toWaiting();
-      this.notice('Chưa ai đặt cược, bấm Bắt đầu khi sẵn sàng');
+      this.notice(this.rules.role ? 'Chưa ai đặt cược, bấm Bắt đầu khi sẵn sàng' : 'Chưa đủ người vào ván, bấm Bắt đầu khi sẵn sàng');
       return this.broadcast();
     }
-    this.deck = [...this.rules.deck];
+    // Nhiều cửa thì một bộ bài có thể không đủ để rút: trộn thêm bộ nữa.
+    const hands = this.active.reduce((n, p) => n + p.doors, 0);
+    const packs = this.game === 'xidach' ? Math.ceil((hands * MAX_CARDS) / this.rules.deck.length) : 1;
+    this.deck = Array.from({ length: packs }, () => this.rules.deck).flat();
     for (let i = this.deck.length - 1; i > 0; i--) {
       const j = randomInt(i + 1);
       [this.deck[i], this.deck[j]] = [this.deck[j], this.deck[i]];
     }
-    for (const p of this.active) p.cards = this.deck.splice(0, this.rules.deal);
+    for (const p of this.active) {
+      p.hands = Array.from({ length: p.doors }, () => ({
+        cards: this.deck.splice(0, this.rules.deal), shown: false, done: false, checked: false, against: null, delta: 0,
+      }));
+    }
+    if (this.game === 'tienlen') return this.dealTienLen();
 
     if (this.game === 'bacay') {
       this.setPhase('peek', () => this.finish());
       for (const p of this.active) if (p.bot) this.later(this.times.botShow, () => this.show(p));
     } else {
       // Cái có xì dách/xì bàng: ngửa bài tính tiền ngay.
-      if (this.hand(this.banker).special) return this.finish();
-      for (const p of this.active) {
-        if (p.id !== this.bankerId && this.hand(p).special) {
-          p.done = true;
-          this.check(p);
-        }
+      if (this.eval(this.banker.hands[0]).special) return this.finish();
+      for (const [p, h] of this.doors()) {
+        if (!this.eval(h).special) continue;
+        h.done = true;
+        this.check(p, h);
       }
-      this.setPhase('play', () => this.endPlay());
-      for (const p of this.active) if (p.bot && !p.done && p.id !== this.bankerId) this.botPlay(p);
+      this.setPhase('play', () => this.endPlay(), this.times.door * (Math.max(...this.active.map((p) => p.doors)) - 1));
+      for (const p of this.active) if (p.bot && p.id !== this.bankerId) this.botPlay(p);
     }
     this.broadcast();
     this.checkProgress();
@@ -225,65 +247,72 @@ export class Room {
 
   // ---------- 3 cây ----------
   show(p) {
-    if (this.phase !== 'peek' || !p.inRound || p.shown) return;
-    p.shown = true;
+    if (this.phase !== 'peek' || !p.inRound || p.hands[0].shown) return;
+    p.hands[0].shown = true;
     this.broadcast();
     this.checkProgress();
   }
 
   // ---------- xì dách ----------
-  hand(p) { return this.rules.evaluate(p.cards); }
+  eval(hand) { return this.rules.evaluate(hand.cards); }
 
-  draw(p) {
-    p.cards.push(this.deck.pop());
-    const h = this.hand(p);
-    return h.bust || p.cards.length === MAX_CARDS;
+  /** Mọi cửa của các nhà con, kèm chủ cửa. */
+  doors() { return this.active.filter((p) => p.id !== this.bankerId).flatMap((p) => p.hands.map((h) => [p, h])); }
+
+  draw(hand) {
+    hand.cards.push(this.deck.pop());
+    return this.eval(hand).bust || hand.cards.length === MAX_CARDS;
   }
 
-  hit(p) {
-    if (!p.inRound) return;
-    if (this.phase === 'play' && p.id !== this.bankerId && !p.done) {
-      if (this.draw(p) || this.hand(p).points === 21) p.done = true;
+  hit(p, k = 0) {
+    const hand = Number.isInteger(k) && p.inRound && p.hands?.[k];
+    if (!hand) return;
+    if (this.phase === 'play' && p.id !== this.bankerId && !hand.done) {
+      if (this.draw(hand) || this.eval(hand).points === 21) hand.done = true;
     } else if (this.phase === 'dealer' && p.id === this.bankerId) {
-      if (this.draw(p)) return this.finish();
+      if (this.draw(hand)) return this.finish();
     } else return;
     this.broadcast();
     this.checkProgress();
   }
 
-  stand(p) {
-    if (this.phase === 'play' && p.inRound && p.id !== this.bankerId && !p.done && this.hand(p).points >= PLAYER_MIN) {
-      p.done = true;
+  stand(p, k = 0) {
+    const hand = Number.isInteger(k) && p.inRound && p.hands?.[k];
+    if (!hand) return;
+    if (this.phase === 'play' && p.id !== this.bankerId && !hand.done && this.eval(hand).points >= PLAYER_MIN) {
+      hand.done = true;
       this.broadcast();
       this.checkProgress();
-    } else if (this.phase === 'dealer' && p.id === this.bankerId && this.hand(p).points >= DEALER_MIN) {
+    } else if (this.phase === 'dealer' && p.id === this.bankerId && this.eval(hand).points >= DEALER_MIN) {
       this.finish();
     }
   }
 
-  /** Cái xét riêng một nhà bằng bài đang có, sau đó vẫn được rút tiếp. */
-  checkOne(p, targetId) {
-    if (this.phase !== 'dealer' || p.id !== this.bankerId || this.hand(p).points < DEALER_MIN) return;
-    const target = this.active.find((q) => q.id === targetId && q !== p && !q.checked);
-    if (!target) return;
-    this.check(target);
-    target.against = this.hand(p).label;
-    if (this.active.every((q) => q === p || q.checked)) return this.finish();
+  /** Cái xét riêng một cửa bằng bài đang có, sau đó vẫn được rút tiếp. */
+  checkOne(p, targetId, k = 0) {
+    if (this.phase !== 'dealer' || p.id !== this.bankerId || this.eval(p.hands[0]).points < DEALER_MIN) return;
+    const target = this.active.find((q) => q.id === targetId && q !== p);
+    const hand = Number.isInteger(k) && target?.hands[k];
+    if (!hand || hand.checked) return;
+    this.check(target, hand);
+    hand.against = this.eval(p.hands[0]).label;
+    if (this.doors().every(([, h]) => h.checked)) return this.finish();
     this.broadcast();
   }
 
-  check(p) {
-    p.checked = p.shown = true;
-    p.delta = p.bet * this.rules.duel(p.cards, this.banker.cards);
+  check(p, hand) {
+    hand.checked = hand.shown = true;
+    hand.delta = p.bet * this.rules.duel(hand.cards, this.banker.hands[0].cards);
+    p.delta += hand.delta;
   }
 
   autoPlay(p) {
-    while (!p.done) p.done = this.hand(p).points >= PLAYER_MIN || this.draw(p);
+    for (const h of p.hands) while (!h.done) h.done = this.eval(h).points >= PLAYER_MIN || this.draw(h);
   }
 
   endPlay() {
     for (const p of this.active) if (p.id !== this.bankerId) this.autoPlay(p);
-    if (this.active.every((p) => p.checked || p.id === this.bankerId)) return this.finish();
+    if (this.doors().every(([, h]) => h.checked)) return this.finish();
     this.setPhase('dealer', () => this.autoDealer());
     if (this.banker.left) return this.autoDealer();
     if (this.banker.bot) this.botDeal();
@@ -291,26 +320,101 @@ export class Room {
   }
 
   autoDealer() {
-    while (this.hand(this.banker).points < DEALER_MIN && !this.draw(this.banker));
+    const hand = this.banker.hands[0];
+    while (this.eval(hand).points < DEALER_MIN && !this.draw(hand));
     this.finish();
   }
 
   botPlay(p) {
     this.later(this.times.botAct, () => {
-      if (p.done) return;
-      if (this.hand(p).points < PLAYER_MIN) this.hit(p); else this.stand(p);
-      if (this.phase === 'play' && !p.done) this.botPlay(p);
+      const k = p.hands.findIndex((h) => !h.done);
+      if (k < 0) return;
+      if (this.eval(p.hands[k]).points < PLAYER_MIN) this.hit(p, k); else this.stand(p, k);
+      if (this.phase === 'play' && p.hands.some((h) => !h.done)) this.botPlay(p);
     });
   }
 
   botDeal() {
     this.later(this.times.botAct, () => {
-      if (this.hand(this.banker).points >= DEALER_MIN + 1) return this.finish();
+      if (this.eval(this.banker.hands[0]).points >= DEALER_MIN + 1) return this.finish();
       this.hit(this.banker);
       if (this.phase === 'dealer') this.botDeal();
     });
   }
 
+  // ---------- tiến lên ----------
+  /** Quá 4 người thì ngồi luân phiên: ai đợi lâu vào trước, ai về bét ván trước ra trước, máy nhường người. */
+  pickSeats(ready) {
+    return [...ready].sort((a, b) => a.bot - b.bot || a.sat - b.sat || a.place - b.place).slice(0, this.rules.seats);
+  }
+
+  setStake(amount) {
+    if (!STAKES.includes(amount)) return;
+    this.nextStake = amount;
+    if (this.phase === 'waiting') this.stake = amount;
+    this.broadcast();
+  }
+
+  dealTienLen() {
+    const ids = this.active;
+    this.tl = new TienLen(ids.map((p) => [p.id, p.hands[0].cards]), this.lastWinner);
+    for (const p of ids) p.hands[0].cards = this.tl.hands.get(p.id); // gửi về đã xếp sẵn
+    if (this.tl.over) return this.finishTienLen();
+    this.nextTurn(this.times.deal);
+  }
+
+  nextTurn(extra = 0) {
+    const p = this.players.find((q) => q.id === this.tl.turn);
+    this.setPhase('turn', () => this.autoTurn(p), extra);
+    const [min, max] = this.times.botAct;
+    if (p.bot || p.left) this.later([min + extra, max + extra], () => this.autoTurn(p));
+    this.broadcast();
+    this.checkProgress();
+  }
+
+  /** Máy đánh theo gợi ý; người hết giờ thì bỏ lượt, đang được đánh trước thì ra lá nhỏ nhất. */
+  autoTurn(p) {
+    const tl = this.tl;
+    if (this.phase !== 'turn' || tl.turn !== p.id) return;
+    const hand = tl.hands.get(p.id);
+    const danger = tl.order.some((id) => id !== p.id && tl.alive(id) && tl.hands.get(id).length <= 2);
+    const cards = p.bot ? suggest(hand, tl.trick?.cards, tl.must, danger) : tl.trick ? null : [hand[0]];
+    if (cards) this.play(p, cards); else this.pass(p);
+  }
+
+  play(p, cards) {
+    if (this.phase !== 'turn' || !p.inRound) return;
+    const r = this.tl.play(p.id, cards);
+    if (r.error) return this.send(p, { t: 'notice', text: r.error });
+    if (r.chop) this.notice(`${p.name} chặt bằng ${r.chop}!`, 'chop');
+    this.afterMove();
+  }
+
+  pass(p) {
+    if (this.phase !== 'turn' || !p.inRound) return;
+    const r = this.tl.pass(p.id);
+    if (r.error) return this.send(p, { t: 'notice', text: r.error });
+    this.afterMove();
+  }
+
+  afterMove() {
+    for (const q of this.active) q.hands[0].cards = this.tl.hands.get(q.id);
+    if (this.tl.over) this.finishTienLen(); else this.nextTurn();
+  }
+
+  finishTienLen() {
+    const tl = this.tl;
+    for (const p of this.active) {
+      p.delta = p.bet * tl.pays.get(p.id);
+      Object.assign(p.hands[0], { shown: true, delta: p.delta });
+      const i = tl.ranks.indexOf(p.id);
+      p.place = i < 0 ? 9 : i;
+    }
+    this.lastWinner = tl.ranks[0];
+    this.settle(() => this.newRound());
+  }
+
+  // ---------- kết thúc ván ----------
   /** Mọi người đã làm xong thì không cần đợi hết giờ. */
   checkProgress() {
     const active = this.active;
@@ -319,29 +423,37 @@ export class Room {
     if (this.phase === 'betting') {
       if (active.every((p) => p.bet || isBanker(p) || away(p))) this.deal();
     } else if (this.phase === 'peek') {
-      if (active.every((p) => p.shown || away(p))) this.finish();
+      if (active.every((p) => p.hands[0].shown || away(p))) this.finish();
     } else if (this.phase === 'play') {
-      if (active.every((p) => p.done || isBanker(p) || away(p))) this.endPlay();
+      if (active.every((p) => isBanker(p) || away(p) || p.hands.every((h) => h.done))) this.endPlay();
+    } else if (this.phase === 'turn') {
+      // mất mạng đúng lượt mình: chờ một lúc ngắn cho kịp vào lại rồi đi tiếp
+      const p = this.players.find((q) => q.id === this.tl.turn);
+      const tl = this.tl, moved = tl.trick;
+      const wait = Math.round(this.times.turn / 4);
+      if (away(p)) this.later([wait, wait], () => { if (this.tl === tl && tl.trick === moved && away(p)) this.autoTurn(p); });
     }
   }
 
   finish() {
-    const active = this.active;
     const banker = this.banker;
     let bank = 0;
-    for (const p of active) {
-      if (p === banker) continue;
-      if (!p.checked) this.check(p);
-      bank -= p.delta;
+    for (const [p, h] of this.doors()) {
+      if (!h.checked) this.check(p, h);
+      bank -= h.delta;
     }
-    banker.shown = true;
+    banker.hands[0].shown = true;
     banker.delta = bank;
-    this.record(active);
-    this.nextBankerId = nextBanker(this.game, this.bankerId, active);
-    this.setPhase('result', () => {
+    this.nextBankerId = nextBanker(this.game, this.bankerId, this.active.flatMap((p) => p.hands.map((h) => ({ id: p.id, cards: h.cards }))));
+    this.settle(() => {
       this.bankerId = this.nextBankerId;
       this.newRound();
     });
+  }
+
+  settle(next) {
+    this.record(this.active);
+    this.setPhase('result', next);
     this.broadcast();
     this.sendBook();
   }
@@ -357,7 +469,7 @@ export class Room {
       this.book.set(p.id, row);
       deltas[p.id] = p.delta;
     }
-    this.history.push({ n: this.round, game: this.game, banker: this.bankerId, deltas });
+    this.history.push({ n: this.round, game: this.game, banker: this.bankerId, stake: this.stake, deltas });
     if (this.history.length > HISTORY) this.history.shift();
   }
 
@@ -379,8 +491,9 @@ export class Room {
     if (p.ws?.readyState === 1) p.ws.send(JSON.stringify(msg));
   }
 
-  notice(text) {
-    for (const p of this.players) this.send(p, { t: 'notice', text });
+  /** fx: tên tiếng kèm theo trong public/sound.js, nếu có. */
+  notice(text, fx) {
+    for (const p of this.players) this.send(p, { t: 'notice', text, fx });
   }
 
   chat(from, text) {
@@ -391,16 +504,30 @@ export class Room {
   viewFor(me) {
     return {
       t: 'state', code: this.code, game: this.game, nextGame: this.nextGame, phase: this.phase, round: this.round,
-      left: Math.max(0, this.deadline - Date.now()), total: this.times[PHASE_TIME[this.phase]] || 0,
-      bankerId: this.bankerId, nextBankerId: this.phase === 'result' ? this.nextBankerId : null,
+      left: Math.max(0, this.deadline - Date.now()), total: this.total,
+      stake: this.stake, nextStake: this.nextStake,
+      tl: this.tl && this.viewTienLen(),
+      bankerId: this.bankerId, nextBankerId: this.phase === 'result' && this.rules.role ? this.nextBankerId : null,
       hostId: this.host?.id, me: me.id,
       players: this.players.map((p) => ({
-        id: p.id, name: p.name, bot: p.bot, look: p.look, bet: p.bet, net: this.book.get(p.id)?.net ?? 0,
-        inRound: p.inRound, shown: p.shown, done: p.done, checked: p.checked, against: p.against,
-        delta: p.delta, left: p.left, online: p.bot || !!p.ws, count: p.cards?.length ?? 0,
-        cards: p.cards && (p.shown || p === me) ? p.cards : null,
-        label: p.cards && p.shown ? this.hand(p).label : null,
+        id: p.id, name: p.name, bot: p.bot, look: p.look, bet: p.bet, doors: p.doors, net: this.book.get(p.id)?.net ?? 0,
+        inRound: p.inRound, delta: p.delta, left: p.left, online: p.bot || !!p.ws,
+        hands: (p.hands || []).map((h) => ({
+          shown: h.shown, done: h.done, checked: h.checked, against: h.against, delta: h.delta, count: h.cards.length,
+          cards: h.shown || p === me ? h.cards : null,
+          label: !h.shown ? null : this.tl ? this.tl.label(p.id) : this.eval(h).label,
+        })),
       })),
+    };
+  }
+
+  viewTienLen() {
+    const { turn, trick, lastTrick, must, passed, ranks, frozen, white } = this.tl;
+    const t = trick || lastTrick;
+    return {
+      turn, trick: t ? { cards: t.cards, by: t.by, label: t.label } : null,
+      must, passed: [...passed], ranks, frozen, white,
+      places: Object.fromEntries([...ranks, ...frozen].map((id) => [id, this.tl.label(id)])),
     };
   }
 

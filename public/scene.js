@@ -115,10 +115,13 @@ function faceMat(card) {
 
 const qA = new THREE.Quaternion(), vA = new THREE.Vector3();
 
+const flatGeo = new THREE.PlaneGeometry(CW, CH);
+
 class Card {
-  constructor() {
-    this.geo = new THREE.PlaneGeometry(CW, CH, SEG_X, SEG_Y);
-    this.base = this.geo.attributes.position.array.slice();
+  /** flat: lá không cần nặn (tiến lên), dùng chung một hình phẳng cho nhẹ máy. */
+  constructor(flat = false) {
+    this.geo = flat ? flatGeo : new THREE.PlaneGeometry(CW, CH, SEG_X, SEG_Y);
+    this.base = flat ? null : this.geo.attributes.position.array.slice();
     this.group = new THREE.Group();
     this.back = new THREE.Mesh(this.geo, backMat);
     this.front = new THREE.Mesh(this.geo, backMat);
@@ -189,7 +192,7 @@ class Card {
     this.group.quaternion.copy(this.quat).multiply(qA.setFromAxisAngle(Y, Math.PI * (1 - e)));
     this.group.scale.setScalar(this.scale);
   }
-  dispose() { this.group.removeFromParent(); this.geo.dispose(); }
+  dispose() { this.group.removeFromParent(); if (this.geo !== flatGeo) this.geo.dispose(); }
 }
 
 // ---------- tờ tiền ----------
@@ -214,8 +217,12 @@ function notesFor(amount, max = 10) {
 const flying = [];
 
 // ---------- trạng thái bàn ----------
-const seats = new Map(); // id -> { angle, avatar, stack, bet }
-let cards = new Map();   // `${id}:${i}` -> Card
+const seats = new Map(); // id -> { angle, avatar, stack, bet, counts }
+let cards = new Map();   // `${id}:${cửa}:${i}` -> Card; tiến lên: `me:${lá}`, `${id}:b${i}`, `pile:${lá}`
+let focus = 0;           // xì dách: cửa đang cầm trên tay
+let game = null;
+let pileKey = '';        // tiến lên: bộ bài đang nằm giữa bàn
+let selected = new Set();
 const leaving = new Set();
 let roundKey = null;
 let lastPhase = null;
@@ -224,7 +231,7 @@ let meId = null;
 let clock = 0;
 let mode = 'lobby';
 let lobbyCards = [];
-const hooks = { onPeel() {}, sound() {} };
+const hooks = { onPeel() {}, onTap() {}, sound() {} };
 
 const marker = add(new THREE.CylinderGeometry(.2, .2, .06, 40), new THREE.MeshStandardMaterial({ color: 0xe6ae45, metalness: .9, roughness: .25 }), 0, .03, 0);
 marker.visible = false;
@@ -244,27 +251,37 @@ function layoutAngles(players) {
   return out;
 }
 
-const countOf = (id) => seats.get(id)?.count || 0;
-function tableTarget(id, i) {
+const countOf = (id, h = 0) => seats.get(id)?.counts[h] || 0;
+function tableTarget(id, i, h = 0) {
   return (c) => {
     const seat = seats.get(id);
     if (!seat) return;
-    const n = countOf(id), step = Math.min(.5, 1.1 / Math.max(1, n - 1));
+    const n = countOf(id, h), doors = seat.counts.length;
+    const step = Math.min(doors > 1 ? .32 : .5, (doors > 1 ? .8 : 1.1) / Math.max(1, n - 1));
     const up = c.flipTo === 1;
-    const yaw = up ? 0 : seat.angle; // bài ngửa quay về phía mình cho dễ đọc
+    const yaw = up || doors > 1 ? 0 : seat.angle; // bài ngửa quay về phía mình cho dễ đọc
     c.tp.copy(polar(seat.angle, 2.42, .02 + i * .008));
+    if (doors > 1) { // nhiều cửa: của mình dàn ngang, của người khác xếp tầng
+      const k = h - (doors - 1) / 2;
+      if (id === meId) c.tp.x += k * 1.4;
+      else { c.tp.z += k * .5; c.tp.y += h * .045; }
+    }
     c.tp.x += Math.cos(yaw) * (i - (n - 1) / 2) * step;
     c.tp.z -= Math.sin(yaw) * (i - (n - 1) / 2) * step;
     c.tq.setFromAxisAngle(Y, yaw).multiply(FLAT);
     c.ts = 1;
   };
 }
-function handTarget(i) {
+/** Phần chiều cao màn hình mà nút bấm chiếm; điện thoại nằm ngang thì nút nằm thấp hơn (xem style.css). */
+const footer = (tall, flat, more = 0) => (innerHeight <= 480 && innerWidth >= 640 ? (flat + more * 1.5) / innerHeight : Math.min(.4, (tall + more) / innerHeight));
+function handTarget(i, h) {
+  const rest = tableTarget(meId, i, h);
   return (c) => {
-    const n = countOf(meId);
+    if (h !== focus) return rest(c);
+    const n = countOf(meId, h);
     const d = 3.4, visH = 2 * d * Math.tan((camera.fov * Math.PI) / 360), visW = visH * camera.aspect;
     c.ts = Math.min(.98, (visW * .96) / (3.15 * CW));
-    const low = Math.min(.4, 190 / innerHeight) * visH; // chừa chỗ cho nút bấm
+    const low = footer(190, 100, seats.get(meId)?.counts.length > 1 ? 34 : 0) * visH; // chừa chỗ cho nút bấm và hàng chọn cửa
     const step = CW * c.ts * Math.min(1.05, 2.1 / Math.max(1, n - 1)); // quá 3 lá thì xếp chồng
     c.tp.set((i - (n - 1) / 2) * step, -visH / 2 + low + (CH * c.ts) / 2 - .12, -d + (n > 3 ? i * .012 : 0));
     camera.localToWorld(c.tp);
@@ -272,11 +289,118 @@ function handTarget(i) {
   };
 }
 
+// ---------- tiến lên ----------
+const TILT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.05);
+/** Tay mình: màn dọc xếp hai hàng cho dễ chạm, màn rộng một hàng. */
+function fanTarget(c) {
+  const n = countOf(meId), wide = camera.aspect > .95;
+  const d = 3.4, visH = 2 * d * Math.tan((camera.fov * Math.PI) / 360), visW = visH * camera.aspect;
+  const rows = !wide && n > 7 ? 2 : 1, perRow = Math.ceil(n / rows);
+  const row = Math.floor(c.index / perRow), col = c.index - row * perRow, inRow = Math.min(perRow, n - row * perRow);
+  c.ts = Math.min(wide ? .68 : .72, (visW * .96) / ((wide ? 7.5 : 5.95) * CW));
+  const step = Math.min(CW * c.ts * (wide ? .52 : .9), (visW * .96 - CW * c.ts) / Math.max(1, inRow - 1));
+  const low = footer(178, 100) * visH;
+  const up = selected.has(c.card) ? CH * c.ts * .22 : 0;
+  c.tp.set((col - (inRow - 1) / 2) * step, -visH / 2 + low + CH * c.ts * (.5 + (rows - 1 - row) * .66) + up, -d + row * .1 + col * .006);
+  camera.localToWorld(c.tp);
+  c.tq.copy(camera.quaternion);
+}
+/** Lưng bài của người khác; cuối ván ngửa ra thì quay về phía mình. */
+function backsTarget(id, i) {
+  return (c) => {
+    const seat = seats.get(id);
+    if (!seat) return;
+    const n = countOf(id), up = c.flipTo === 1, yaw = up ? 0 : seat.angle;
+    const perRow = up ? 7 : 13, row = Math.floor(i / perRow), inRow = Math.min(perRow, n - row * perRow);
+    const x = (i % perRow - (inRow - 1) / 2) * (up ? .24 : .12);
+    c.tp.copy(polar(seat.angle, 2.42, .02 + i * .006));
+    c.tp.x += Math.cos(yaw) * x;
+    c.tp.z += -Math.sin(yaw) * x + row * .4;
+    c.tq.setFromAxisAngle(Y, yaw).multiply(FLAT);
+    c.ts = 1;
+  };
+}
+/** Bộ vừa đánh nằm giữa bàn, hơi dựng lên cho dễ đọc; bộ trước đó lùi ra sau. */
+function pileTarget(c) {
+  const s = c.old ? 1.15 : 1.75, w = CW * s;
+  const step = Math.min(w * .62, (3.7 - w) / Math.max(1, c.pn - 1));
+  c.ts = s;
+  c.tp.set((c.pi - (c.pn - 1) / 2) * step, (c.old ? .42 : .7) + c.pi * .012, (c.old ? -.95 : .1) + c.pi * .004);
+  c.tq.copy(TILT);
+}
+function flatCard(key, p, index, wait) {
+  const c = new Card(true);
+  c.index = index;
+  c.wait = wait;
+  c.onLaunch = () => hooks.sound('deal');
+  c.speed = 11;
+  cards.set(key, c);
+  return c;
+}
+function syncTienLen(s, dealing) {
+  const order = s.players.filter((p) => p.inRound && p.hands.length);
+  const wait = (i, k) => (dealing ? .15 + (i * order.length + k) * .03 : 0);
+  const trick = s.tl.trick, key = trick ? `${trick.by}:${trick.cards}` : '';
+  if (key !== pileKey) {
+    pileKey = key;
+    for (const [k, c] of [...cards]) {
+      if (!k.startsWith('pile:')) continue;
+      if (trick && !c.old) c.old = true;
+      else { cards.delete(k); retire(c); }
+    }
+    trick?.cards.forEach((face, i) => {
+      // lấy đúng lá từ tay người vừa đánh cho nó bay ra bàn
+      const n = countOf(trick.by), from = trick.by === meId ? `me:${face}` : `${trick.by}:b${n + trick.cards.length - 1 - i}`;
+      const c = cards.get(from) || new Card(true);
+      if (!cards.delete(from) && seats.has(trick.by)) c.pos.copy(polar(seats.get(trick.by).angle, 2.42, .1));
+      Object.assign(c, { inHand: false, old: false, pi: i, pn: trick.cards.length, wait: 0, target: pileTarget, card: face, flipTo: 1, speed: 9 });
+      c.setFace(face);
+      cards.set(`pile:${face}`, c);
+    });
+    if (trick) hooks.sound('flip');
+  }
+  const keep = new Set();
+  order.forEach((p, k) => {
+    const hand = p.hands[0];
+    for (let i = 0; i < hand.count; i++) {
+      const mine = p.id === meId, id = mine ? `me:${hand.cards[i]}` : `${p.id}:b${i}`;
+      keep.add(id);
+      const c = cards.get(id) || flatCard(id, p, i, wait(i, k));
+      c.index = i;
+      if (mine) {
+        c.card = hand.cards[i];
+        c.setFace(c.card);
+        c.flipTo = 1;
+        c.inHand = true;
+        c.target = fanTarget;
+      } else {
+        c.target ||= backsTarget(p.id, i);
+        if (hand.cards && !c.done) {
+          c.done = true;
+          c.setFace(hand.cards[i]);
+          c.flipAt = clock + .5 + dealLeft() + i * .03;
+        }
+      }
+    }
+  });
+  for (const [k, c] of [...cards]) if (!k.startsWith('pile:') && !keep.has(k)) { cards.delete(k); retire(c); }
+}
+export function setSelected(set) { selected = set; }
+/** Xì dách: đổi cửa đang cầm trên tay. */
+export function setFocus(h) { focus = h; }
+
+/** Thu lá bài về giữa bàn rồi bỏ. */
+function retire(c) {
+  c.target = () => { c.tp.set(0, .05, 0); c.ts = .01; };
+  Object.assign(c, { flipTo: c.card == null ? 0 : c.flipTo, flipAt: 0, curlTo: 0, held: false, inHand: false, wait: 0, dieAt: clock + .7 });
+  leaving.add(c);
+}
+
 export function setHooks(h) { Object.assign(hooks, h); }
 
 export function showLobby() {
   mode = 'lobby';
-  meId = null;
+  meId = null; game = null; pileKey = ''; focus = 0;
   roundKey = null; lastPhase = null; dealEnd = 0;
   for (const s of seats.values()) { s.avatar?.dispose(); s.stack.removeFromParent(); }
   seats.clear();
@@ -307,19 +431,21 @@ export function sync(s) {
     lobbyCards = [];
   }
   meId = s.me;
+  game = s.game;
+  const tienlen = game === 'tienlen';
   const angles = layoutAngles(s.players);
 
   for (const [id, seat] of seats) if (!angles.has(id)) { seat.avatar?.dispose(); seat.stack.removeFromParent(); seats.delete(id); }
   for (const p of s.players) {
     let seat = seats.get(p.id);
     if (!seat) {
-      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, avatar: p.id === meId ? null : makeAvatar(p.look) };
+      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look) };
       if (seat.avatar) scene.add(seat.avatar.root);
       scene.add(seat.stack);
       seats.set(p.id, seat);
     }
     seat.to = angles.get(p.id);
-    const bet = s.phase === 'result' || s.phase === 'waiting' ? 0 : p.bet;
+    const bet = tienlen || s.phase === 'result' || s.phase === 'waiting' ? 0 : p.bet * p.doors;
     if (bet !== seat.bet) {
       if (bet) hooks.sound('chip');
       seat.bet = bet;
@@ -333,51 +459,54 @@ export function sync(s) {
     }
   }
 
-  marker.visible = seats.has(s.bankerId) && s.phase !== 'waiting';
-  if (marker.visible) marker.userData.id = s.bankerId;
+  const holder = tienlen ? s.tl?.turn : s.bankerId; // đĩa vàng: nhà cái, hoặc người đến lượt
+  marker.visible = seats.has(holder) && s.phase !== 'waiting';
+  if (marker.visible) marker.userData.id = holder;
 
-  const dealt = ['peek', 'play', 'dealer', 'result'].includes(s.phase);
+  const dealt = ['peek', 'play', 'dealer', 'turn', 'result'].includes(s.phase);
+  let dealing = false;
   const key = dealt ? `${s.code}${s.round}` : null;
-  for (const p of s.players) seats.get(p.id).count = p.count;
+  for (const p of s.players) seats.get(p.id).counts = p.hands.map((h) => h.count);
   if (key !== roundKey) {
-    for (const c of cards.values()) {
-      c.target = () => { c.tp.set(0, .05, 0); c.ts = .01; };
-      c.flipTo = 0; c.flipAt = 0; c.curlTo = 0; c.held = false; c.wait = 0; c.dieAt = clock + .7;
-      leaving.add(c);
-    }
+    for (const c of cards.values()) { c.card = null; retire(c); }
     cards = new Map();
     roundKey = key;
-    dealEnd = 0;
-    if (key && lastPhase === 'betting') { // vào lại giữa ván thì khỏi diễn cảnh chia bài
+    dealEnd = 0; pileKey = ''; focus = 0;
+    dealing = !!key && lastPhase === 'betting';
+    if (tienlen) {
+      if (dealing) dealEnd = clock + .5 + 13 * s.players.filter((p) => p.inRound).length * .03;
+    } else if (dealing) { // vào lại giữa ván thì khỏi diễn cảnh chia bài
       const order = s.players.filter((p) => p.inRound).sort((a, b) => angles.get(a.id) - angles.get(b.id));
       const rounds = GAMES[s.game].deal;
-      dealEnd = clock + .15 + rounds * order.length * .09 + .5;
-      for (let i = 0; i < rounds; i++) order.forEach((p, k) => newCard(p, i, .15 + (i * order.length + k) * .09));
+      const slots = order.flatMap((p) => p.hands.map((_, h) => [p, h])), gap = Math.min(.09, 1.6 / slots.length / rounds);
+      dealEnd = clock + .15 + rounds * slots.length * gap + .5;
+      for (let i = 0; i < rounds; i++) slots.forEach(([p, h], k) => newCard(p, h, i, .15 + (i * slots.length + k) * gap));
     }
   }
-  if (key) for (const p of s.players) for (let i = 0; i < p.count; i++) {
-    const c = cards.get(`${p.id}:${i}`) || newCard(p, i, lastPhase && lastPhase !== 'waiting' ? .05 : 0);
-    if (!p.cards) continue;
-    c.setFace(p.cards[i]);
-    if (p.shown && !c.done) {
+  if (key && tienlen) syncTienLen(s, dealing);
+  else if (key) for (const p of s.players) p.hands.forEach((hand, h) => { for (let i = 0; i < hand.count; i++) {
+    const c = cards.get(`${p.id}:${h}:${i}`) || newCard(p, h, i, lastPhase && lastPhase !== 'waiting' ? .05 : 0);
+    if (!hand.cards) continue;
+    c.setFace(hand.cards[i]);
+    if (hand.shown && !c.done) {
       c.done = true;
       c.inHand = false; c.held = false; c.curlTo = 0;
-      c.target = tableTarget(p.id, i);
+      c.target = tableTarget(p.id, i, h);
       c.flipAt = Math.max(clock + (c.wait > 0 ? c.wait + .5 : .01), dealEnd) + (p.id === meId ? 0 : i * .17);
     }
-  }
+  } });
   lastPhase = s.phase;
 }
 
-function newCard(p, i, wait) {
+function newCard(p, h, i, wait) {
   const c = new Card();
-  c.index = i;
+  c.index = i; c.h = h;
   c.pos.y = .06 + (3 - Math.min(i, 3)) * .02;
   c.wait = wait;
   c.onLaunch = () => hooks.sound('deal');
-  c.inHand = p.id === meId && !p.shown;
-  c.target = c.inHand ? handTarget(i) : tableTarget(p.id, i);
-  cards.set(`${p.id}:${i}`, c);
+  c.inHand = p.id === meId && !p.hands[h].shown;
+  c.target = c.inHand ? handTarget(i, h) : tableTarget(p.id, i, h);
+  cards.set(`${p.id}:${h}:${i}`, c);
   return c;
 }
 
@@ -391,13 +520,14 @@ export function celebrate(s) {
     if (!p.inRound) continue;
     seats.get(p.id)?.avatar?.react(Math.sign(p.delta), clock + hold);
     if (p.id === s.bankerId || !p.delta) continue;
-    const from = p.delta > 0 ? s.bankerId : p.id, to = p.delta > 0 ? p.id : s.bankerId;
-    if (!seats.has(from) || !seats.has(to)) continue;
+    // có cái thì tiền qua lại với cái; tiến lên thì người thua góp giữa bàn, người thắng lấy về
+    const other = s.bankerId ? polar(seats.get(s.bankerId)?.angle ?? 0, p.delta > 0 ? 1.6 : 3.1, .1) : new THREE.Vector3(0, .1, 0);
+    const own = polar(seats.get(p.id).angle, p.delta > 0 ? 3.1 : 1.6, .1);
     notesFor(Math.abs(p.delta), 12).forEach((v, i) => {
       const m = noteMesh(v);
       m.visible = false;
       scene.add(m);
-      flying.push({ m, a: polar(seats.get(from).angle, 1.6, .1), b: polar(seats.get(to).angle, 3.1, .1), t: -(hold / .6 + (p.delta > 0 ? .7 : 0) + i * .05) });
+      flying.push({ m, a: p.delta > 0 ? other : own, b: p.delta > 0 ? own : other, t: -(hold / .6 + (p.delta > 0 ? .7 : 0) + i * .05) });
     });
   }
 }
@@ -413,7 +543,7 @@ function pointOnCard(e, c) {
   const hit = ray.ray.intersectPlane(plane, new THREE.Vector3());
   return hit && c.group.worldToLocal(hit);
 }
-const peelable = (c) => c.inHand && !c.peeled && c.wait <= 0 && c.front.visible;
+const peelable = (c) => c.inHand && game !== 'tienlen' && c.h === focus && !c.peeled && c.wait <= 0 && c.front.visible;
 function pick(e) {
   if (mode !== 'game') return null;
   for (const c of [...cards.values()].reverse()) { // lá trên cùng trước
@@ -427,18 +557,28 @@ function peel(c) {
   if (c.peeled) return;
   c.peeled = true; c.held = false; c.curlTo = 0; c.flipTo = 1;
   hooks.sound('flip');
-  hooks.onPeel([...cards.values()].filter((k) => k.peeled).length);
+  const done = [];
+  for (const k of cards.values()) if (k.peeled) done[k.h] = (done[k.h] || 0) + 1;
+  hooks.onPeel(done);
 }
-export function peelAll() { for (const c of cards.values()) if (c.inHand) peel(c); }
+export function peelAll() { for (const c of cards.values()) if (c.inHand && c.h === focus) peel(c); }
+/** Lá bài tiến lên dưới ngón tay, lá nằm trên được ưu tiên. */
+function pickFlat(e) {
+  if (mode !== 'game' || game !== 'tienlen') return null;
+  const mine = [...cards.values()].filter((c) => c.inHand && c.wait <= 0).sort((a, b) => b.index - a.index);
+  return mine.find((c) => { const p = pointOnCard(e, c); return p && Math.abs(p.x) < CW / 2 && Math.abs(p.y) < CH / 2; });
+}
 
 canvas.addEventListener('pointerdown', (e) => {
+  const flat = pickFlat(e);
+  if (flat) return hooks.onTap(flat.card);
   const hit = pick(e);
   if (!hit || drag) return;
   drag = { ...hit, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (!drag) { canvas.style.cursor = pick(e) ? 'grab' : ''; return; }
+  if (!drag) { canvas.style.cursor = pick(e) ? 'grab' : pickFlat(e) ? 'pointer' : ''; return; }
   if (e.pointerId !== drag.id) return;
   const { c } = drag;
   if (!c.inHand) { drag = null; return; }
@@ -527,7 +667,7 @@ export function start(onFrame) {
 
     for (const seat of seats.values()) {
       seat.angle += (seat.to - seat.angle) * (1 - Math.exp(-dt * 5));
-      seat.stack.position.copy(polar(seat.angle, 1.55));
+      seat.stack.position.copy(polar(seat.angle, seat.counts.length > 1 ? 1.15 : 1.55));
       if (seat.avatar) {
         seat.avatar.root.position.copy(polar(seat.angle, 4.35, -.75));
         seat.avatar.root.rotation.y = seat.angle;
@@ -536,7 +676,7 @@ export function start(onFrame) {
     }
     const boss = seats.get(marker.userData.id);
     if (boss) {
-      markerTo.copy(polar(boss.angle, 1.55, .03));
+      markerTo.copy(polar(boss.angle, game === 'tienlen' ? 3.08 : 1.55, .03));
       marker.position.lerp(markerTo, 1 - Math.exp(-dt * 5));
     }
     for (const c of cards.values()) c.update(dt);

@@ -1,6 +1,6 @@
 # Chiếu Nhà
 
-Game bài 3D nhiều người chơi trên trình duyệt, ưu tiên điện thoại: 3 cây và xì dách. Không cần đăng nhập. Tiền trong game chỉ là con số ghi vào sổ, không có giao dịch thật. Cần Node.js 18 trở lên.
+Game bài 3D nhiều người chơi trên trình duyệt, ưu tiên điện thoại: 3 cây, xì dách (đặt 1 đến 3 cửa) và tiến lên miền Nam (4 người một ván). Không cần đăng nhập. Tiền trong game chỉ là con số ghi vào sổ, không có giao dịch thật. Cần Node.js 18 trở lên.
 
     npm install
     npm start        # http://localhost:3300, đổi cổng: PORT=8080 npm start
@@ -8,7 +8,9 @@ Game bài 3D nhiều người chơi trên trình duyệt, ưu tiên điện tho�
 
 Chơi cùng Wi-Fi: bấm nút "Mời" trong bàn để chép link có địa chỉ mạng nội bộ rồi gửi cho bạn bè.
 
-- `shared/rules.js`: luật hai trò, mệnh giá tiền, mức cược tối đa
+- `shared/rules.js`: luật 3 cây và xì dách, mệnh giá tiền, mức cược tối đa, số cửa tối đa
+- `shared/tienlen.js`: luật tiến lên, tính tiền chặt heo, thối heo, cóng, tới trắng, và cách máy chọn bài
+- `shared/fun.js`: tình huống nào kêu tiếng gì, và các câu chọc nhau có tiếng; bản thân các tiếng nằm ở `public/sound.js`
 - `room.js`: một bàn chơi (vòng chơi, sổ lời lỗ, máy, giữ chỗ khi mất mạng); thời gian mỗi lượt nằm ở đầu file
 - `server.js`: HTTP và WebSocket
 - `public/`: giao diện và cảnh 3D (Three.js)

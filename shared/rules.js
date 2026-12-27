@@ -24,6 +24,7 @@ function evalBaCay(cards) {
 export const PLAYER_MIN = 16; // con phải đủ 16 mới được dằn
 export const DEALER_MIN = 15; // cái phải đủ 15 mới được xét bài
 export const MAX_CARDS = 5;
+export const MAX_DOORS = 3;   // số cửa tối đa một người được đặt
 
 function evalXiDach(cards) {
   const ranks = cards.map(rankOf);
@@ -67,6 +68,8 @@ export const GAMES = {
     evaluate: evalXiDach, duel: duelXiDach,
     rank: (h) => h.kind,
   },
+  // Luật chi tiết nằm ở tienlen.js
+  tienlen: { name: 'Tiến lên', role: '', deck: ALL, deal: 13, seats: 4 },
 };
 
 /** Bài đặc biệt lớn nhất bàn (3 cây: 10 điểm/sáp; xì dách: xì dách/xì bàng) được làm cái ván sau. */
@@ -84,5 +87,6 @@ export function nextBanker(game, bankerId, hands) {
 
 // ---------- tiền ----------
 export const NOTES = [10000, 20000, 50000, 100000, 200000, 500000];
+export const STAKES = NOTES;           // mức cược chung của bàn tiến lên
 export const MAX_BET = 5000000;
 export const validBet = (n) => Number.isInteger(n) && n >= NOTES[0] && n <= MAX_BET && n % NOTES[0] === 0;

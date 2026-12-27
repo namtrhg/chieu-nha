@@ -1,20 +1,31 @@
 // Âm thanh tổng hợp bằng WebAudio, không cần file.
-let ctx = null;
+let ctx = null, out = null;
 export let enabled = localStorage.getItem('sound') !== 'off';
 export function toggle() {
   enabled = !enabled;
   localStorage.setItem('sound', enabled ? 'on' : 'off');
+  if (out) out.gain.value = enabled ? 1 : 0; // tắt là im ngay, kể cả tiếng đang kêu dở
   return enabled;
 }
-addEventListener('pointerdown', () => { ctx ??= new AudioContext(); ctx.resume(); }, { capture: true });
+function attach(c) {
+  ctx = c;
+  out = ctx.createGain();
+  out.gain.value = enabled ? 1 : 0;
+  // nhiều tiếng chồng nhau cũng không bị rè
+  const limit = ctx.createDynamicsCompressor();
+  limit.threshold.value = -8; limit.ratio.value = 12;
+  out.connect(limit).connect(ctx.destination);
+}
+addEventListener('pointerdown', () => { if (!ctx) attach(new AudioContext()); ctx.resume(); }, { capture: true });
 
-function noise(dur, freq, gain) {
-  const n = ctx.sampleRate * dur, buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+/** Tiếng xì, vỗ, gõ: nhiễu trắng qua bộ lọc. */
+function noise(dur, freq, gain, at = 0, q = .8) {
+  const n = Math.ceil(ctx.sampleRate * dur), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
   const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = .8; g.gain.value = gain;
-  src.connect(f).connect(g).connect(ctx.destination);
-  src.start();
+  src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = gain;
+  src.connect(f).connect(g).connect(out);
+  src.start(ctx.currentTime + at);
 }
 function tone(freq, at, dur, gain, type = 'triangle') {
   const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + at;
@@ -22,18 +33,109 @@ function tone(freq, at, dur, gain, type = 'triangle') {
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(gain, t + .01);
   g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-  o.connect(g).connect(ctx.destination);
+  o.connect(g).connect(out);
   o.start(t); o.stop(t + dur);
 }
+/** Tiếng trượt cao độ qua các mốc [giây, Hz]; `wobble` = [Hz, độ rung], `formant` = các dải cộng hưởng giống miệng, mũi. */
+function slide(points, { at = 0, gain = .15, type = 'sawtooth', wobble, formant, cut } = {}) {
+  const t = ctx.currentTime + at, dur = points.at(-1)[0];
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type;
+  points.forEach(([x, f], i) => (i ? o.frequency.exponentialRampToValueAtTime(f, t + x) : o.frequency.setValueAtTime(f, t)));
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + Math.min(.03, dur / 4));
+  g.gain.setValueAtTime(gain, t + dur * .7);
+  g.gain.linearRampToValueAtTime(0, t + dur);
+  if (wobble) {
+    const l = ctx.createOscillator(), d = ctx.createGain();
+    l.frequency.value = wobble[0]; d.gain.value = wobble[1];
+    l.connect(d).connect(o.frequency);
+    l.start(t); l.stop(t + dur);
+  }
+  for (const freq of formant || [cut || 6000]) {
+    const f = ctx.createBiquadFilter();
+    f.type = formant ? 'bandpass' : 'lowpass'; f.frequency.value = freq; f.Q.value = formant ? 5 : .7;
+    o.connect(f).connect(g);
+  }
+  g.connect(out);
+  o.start(t); o.stop(t + dur);
+}
+
+const some = (a, b) => a + Math.random() * (b - a);
+const SOUNDS = {
+  deal: () => noise(.09, 2600, .35),
+  flip: () => noise(.14, 1500, .5),
+  chip: () => noise(.07, 4200, .3), // tiếng tiền giấy
+  // thang âm ngũ cung
+  win: () => [392, 440, 523, 587, 784].forEach((f, i) => tone(f, i * .09, .5, .12)),
+  turn: () => { tone(587, 0, .3, .1); tone(784, .1, .4, .1); },
+
+  // ---------- tiếng chọc cười ----------
+  /** Kèn buồn "te tò te tòooo". */
+  trombone: () => [[0, 311], [.38, 294], [.76, 277], [1.14, 262]].forEach(([at, f], i) => (i < 3
+    ? slide([[0, f * .97], [.06, f], [.34, f * .97]], { at, gain: .16, cut: 1300 })
+    : slide([[0, f * .97], [.06, f], [1.3, f * .82]], { at, gain: .18, cut: 1200, wobble: [5.5, 11] }))),
+  /** Xì hơi, mỗi lần một kiểu. */
+  fart: () => {
+    const f = some(75, 120), dur = some(.45, .9);
+    slide([[0, f], [dur * .3, f * 1.35], [dur * .75, f * .8], [dur, f * 1.5]], { gain: .26, type: 'square', wobble: [some(22, 34), f * .35], cut: 620 });
+    noise(dur, 420, .2);
+  },
+  /** Lò xo. */
+  boing: () => slide([[0, 130], [.1, 420], [.25, 210], [.7, 260]], { gain: .22, type: 'triangle', wobble: [17, 70] }),
+  /** Rớt từ trên cao xuống rồi bẹp. */
+  fall: () => { slide([[0, 1500], [1.1, 260]], { gain: .13, type: 'sine', wobble: [7, 20] }); noise(.25, 180, 1.4, 1.1); tone(70, 1.1, .3, .4, 'sine'); },
+  /** Gõ đầu. */
+  bonk: () => { slide([[0, 520], [.05, 230], [.2, 170]], { gain: .4, type: 'sine' }); noise(.05, 900, .8); },
+  /** Heo kêu ụt ịt. */
+  oink: () => [0, .3].forEach((at, i) => {
+    slide([[0, 150], [.08, 260 + i * 60], [.22, 130]], { at, gain: .8, wobble: [38, 45], formant: [650, 1500] });
+    noise(.2, 1100, .3, at, 2);
+  }),
+  /** Chặt heo: cái bốp rồi heo kêu eng éc. */
+  chop: () => {
+    SOUNDS.bonk();
+    slide([[0, 480], [.15, 1050], [.5, 900], [.9, 420]], { at: .2, gain: .4, wobble: [27, 90], formant: [1100, 2400] });
+  },
+  /** Cười há há há. */
+  laugh: () => {
+    for (let i = 0; i < 6; i++) {
+      const f = 250 - i * 13, at = i * .17;
+      noise(.06, 1400, .22, at);
+      slide([[0, f * 1.25], [.11, f * .9]], { at: at + .035, gain: .9, formant: [820, 1250, 2600] });
+    }
+  },
+  /** Cả bàn vỗ tay, có tiếng tù và. */
+  cheer: () => {
+    for (let i = 0; i < 70; i++) noise(.03, some(900, 2400), some(.3, 1) * (1 - i / 100), some(0, 1.9), 1.5);
+    [[0, 523], [.13, 659], [.26, 784], [.42, 1047]].forEach(([at, f], i) => slide([[0, f * .98], [i < 3 ? .13 : .7, f]], { at, gain: .1, cut: 3200 }));
+  },
+  /** Ba đùm chát. */
+  rimshot: () => {
+    [[0, 210], [.16, 150]].forEach(([at, f]) => { tone(f, at, .18, .3, 'sine'); noise(.08, 1800, .5, at); });
+    noise(.7, 7500, .4, .42, .5); tone(90, .42, .25, .3, 'sine');
+  },
+  /** Dế kêu trong im lặng. */
+  crickets: () => [0, .55].forEach((from) => { for (let i = 0; i < 4; i++) tone(4300, from + i * .06, .045, .12, 'sine'); }),
+  /** Chút chít khi bỏ lượt. */
+  squeak: () => slide([[0, 900], [.06, 1500], [.16, 1000]], { gain: .1, type: 'sine' }),
+  /** Còi trượt: sắp hết bài. */
+  whistle: () => slide([[0, 500], [.35, 1900]], { gain: .12, type: 'sine', wobble: [9, 25] }),
+};
+export const NAMES = Object.keys(SOUNDS);
+
 const lastAt = {};
 export function play(name) {
   if (!enabled || !ctx || ctx.state !== 'running' || ctx.currentTime - (lastAt[name] ?? -1) < .04) return;
   lastAt[name] = ctx.currentTime;
-  if (name === 'deal') noise(.09, 2600, .35);
-  if (name === 'flip') noise(.14, 1500, .5);
-  if (name === 'chip') noise(.07, 4200, .3); // tiếng tiền giấy
-  // thang âm ngũ cung
-  if (name === 'win') [392, 440, 523, 587, 784].forEach((f, i) => tone(f, i * .09, .5, .12));
-  if (name === 'lose') [330, 294, 220].forEach((f, i) => tone(f, i * .16, .5, .1));
-  if (name === 'turn') { tone(587, 0, .3, .1); tone(784, .1, .4, .1); }
+  SOUNDS[name]?.();
+}
+
+/** Để kiểm tra: dựng một tiếng ra mảng mẫu, không phát loa. */
+export async function render(name, seconds = 3) {
+  const old = [ctx, out], c = new OfflineAudioContext(1, 44100 * seconds, 44100);
+  attach(c); out.gain.value = 1;
+  SOUNDS[name]();
+  [ctx, out] = old;
+  return (await c.startRendering()).getChannelData(0);
 }

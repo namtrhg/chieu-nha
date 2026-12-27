@@ -4,8 +4,9 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createGame } from '../server.js';
 import { Room, DEFAULT_TIMES } from '../room.js';
+import { TienLen, tlSort } from '../shared/tienlen.js';
 
-const times = { bet: 400, peek: 600, play: 600, dealer: 600, result: 150, grace: 150, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10] };
+const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10] };
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 async function client(url, join) {
@@ -46,14 +47,14 @@ test('hai người chơi trọn ván, bài đối thủ được giấu', async 
   await a.until((c) => c.state.phase === 'peek');
   await b.until((c) => c.state.phase === 'peek');
   for (const c of [a, b]) {
-    for (const p of c.state.players) p.id === c.state.me ? assert.equal(p.cards.length, 3) : assert.equal(p.cards, null);
+    for (const p of c.state.players) p.id === c.state.me ? assert.equal(p.hands[0].cards.length, 3) : assert.equal(p.hands[0].cards, null);
   }
   a.send({ t: 'show' }); b.send({ t: 'show' });
   await a.until((c) => c.state.phase === 'result');
   await a.until((c) => c.book.rows.length === 2);
   assert.equal(sum(a.book.rows.map((r) => r.net)), 0);
   assert.equal(a.book.history.length, 1);
-  assert.ok(a.state.players.every((p) => p.cards && p.label));
+  assert.ok(a.state.players.every((p) => p.hands[0].cards && p.hands[0].label));
   const r = a.state.round;
   await a.until((c) => c.state.phase === 'betting' && c.state.round === r + 1);
 });
@@ -103,9 +104,9 @@ test('xì dách: chơi nhiều ván, giấu bài, sổ luôn cân bằng 0', asy
   a.ws.on('message', () => {
     const s = a.state, me = s.players.find((p) => p.id === s.me);
     seen.add(s.phase);
-    for (const p of s.players) if (p !== me && !p.shown) assert.equal(p.cards, null);
-    if (s.phase === 'betting' && !me.bet) a.send({ t: 'bet', amount: 30000 });
-    if (s.phase === 'play' || s.phase === 'dealer') a.send({ t: 'stand' });
+    for (const p of s.players) if (p !== me) for (const h of p.hands) if (!h.shown) assert.equal(h.cards, null);
+    if (s.phase === 'betting' && !me.bet) a.send({ t: 'bet', amount: 30000, doors: 3 });
+    if (s.phase === 'play' || s.phase === 'dealer') for (const hand of [0, 1, 2]) a.send({ t: 'stand', hand });
   });
   b.ws.on('message', () => { if (b.state?.phase === 'betting') b.send({ t: 'bet', amount: 20000 }); });
   a.send({ t: 'start' });
@@ -121,21 +122,105 @@ test('xì dách: cái xét từng nhà rồi rút tiếp, tiền đã xét khôn
   room.bankerId = cai.id;
   for (const p of [cai, x, y]) p.inRound = true;
   x.bet = y.bet = 10000;
-  cai.cards = [9, 4]; // 10 + 5 = 15
-  x.cards = [9 + 13, 5]; // 16
-  y.cards = [9 + 26, 9 + 39]; // 20
-  x.done = y.done = true;
+  const tay = (...cards) => ({ cards, done: true, shown: false, checked: false, delta: 0 });
+  cai.hands = [tay(9, 4)]; // 10 + 5 = 15
+  x.hands = [tay(9 + 13, 5), tay(9, 6)]; // 16 và 17
+  y.hands = [tay(9 + 26, 9 + 39)]; // 20
   room.deck = [5 + 13]; // lá 6 → cái 21
   room.phase = 'play';
   room.endPlay();
   assert.equal(room.phase, 'dealer');
-  room.checkOne(cai, x.id);
+  for (const bad of ['length', -1, 2, null, 0.5]) room.checkOne(cai, x.id, bad);
+  assert.equal(x.delta, 0);
+  room.checkOne(cai, x.id, 0);
   assert.equal(x.delta, 10000);
   assert.equal(room.phase, 'dealer');
   room.hit(cai);
   room.stand(cai);
-  assert.deepEqual([x.delta, y.delta, cai.delta], [10000, -10000, 0]);
+  assert.deepEqual([x.hands.map((h) => h.delta), y.delta, cai.delta], [[10000, -10000], -10000, 10000]);
   room.destroy();
+});
+
+test('xì dách: 8 người đặt đủ 3 cửa vẫn đủ bài, chỉ số cửa bậy không làm gì', () => {
+  const room = new Room('TEST', { game: 'xidach', times: DEFAULT_TIMES, onEmpty() {} });
+  for (let i = 0; i < 8; i++) room.add({ name: `n${i}`, ws: { readyState: 0, close() {} } });
+  for (let n = 0; n < 40; n++) {
+    room.newRound();
+    const con = room.players.filter((p) => p.id !== room.bankerId);
+    con.forEach((p) => room.bet(p, 10000, 3));
+    if (room.phase === 'result') continue; // cái có xì dách
+    assert.ok(con.every((p) => p.hands.length === 3));
+    for (const bad of ['length', -1, 9, {}]) { room.hit(con[0], bad); room.stand(con[0], bad); }
+    con.forEach((p) => { for (const k of [0, 1, 2]) while (room.phase === 'play' && !p.hands[k].done) room.hit(p, k); });
+    if (room.phase === 'dealer') room.autoDealer();
+    assert.equal(room.phase, 'result');
+    assert.ok(room.players.every((p) => p.hands.every((h) => h.cards.every(Number.isInteger))));
+    assert.equal(sum(room.players.map((p) => p.delta)), 0);
+  }
+  room.destroy();
+});
+
+test('tiến lên: người và máy chơi qua mạng, giấu bài, sổ cân bằng 0', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An', game: 'tienlen' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await b.until((c) => c.code);
+  for (let i = 0; i < 3; i++) a.send({ t: 'addBot' });
+  a.send({ t: 'setStake', amount: 50000 });
+  await a.until((c) => c.state.players.length === 5 && c.state.stake === 50000);
+  a.ws.on('message', () => {
+    const s = a.state, me = s.players.find((p) => p.id === s.me);
+    for (const p of s.players) if (p !== me) for (const h of p.hands) if (!h.shown) assert.equal(h.cards, null);
+    if (s.phase === 'betting' && !me.bet) { a.send({ t: 'bet', amount: 10000 }); a.send({ t: 'bet', amount: 50000 }); }
+    if (s.phase === 'turn' && s.tl.turn === s.me) {
+      for (const cards of ['x', null, [99], [me.hands[0].cards[0], me.hands[0].cards[0]]]) a.send({ t: 'play', cards });
+      a.send(s.tl.trick ? { t: 'pass' } : { t: 'play', cards: [me.hands[0].cards[0]] });
+    }
+  });
+  b.ws.on('message', () => { if (b.state?.phase === 'betting') b.send({ t: 'bet', amount: 50000 }); });
+  a.send({ t: 'start' });
+  await a.until((c) => c.state.phase === 'turn');
+  assert.equal(a.state.players.filter((p) => p.inRound).length, 4);
+  const dealt = a.state.players.find((p) => p.id === a.state.me).hands[0].cards;
+  assert.deepEqual(dealt, tlSort(dealt), 'bài chia về phải xếp sẵn');
+  b.send({ t: 'leave' });
+  for (let i = 0; i < 6 && !((a.book?.history.length ?? 0) >= 2); i++) await a.until((c) => (c.book?.history.length ?? 0) >= 2).catch(() => {});
+  assert.ok(a.book.history.length >= 2);
+  for (const h of a.book.history) {
+    assert.equal(sum(Object.values(h.deltas)), 0);
+    assert.ok(Object.values(h.deltas).every((d) => d % 50000 === 0));
+  }
+});
+
+test('tiến lên: quá 4 người thì ngồi luân phiên', () => {
+  const room = new Room('TEST', { game: 'tienlen', times: DEFAULT_TIMES, onEmpty() {} });
+  for (let i = 0; i < 6; i++) room.add({ name: `n${i}`, ws: { readyState: 0, close() {} } });
+  room.newRound();
+  const first = room.active.map((p) => p.id);
+  assert.equal(first.length, 4);
+  room.newRound();
+  assert.ok(room.players.filter((p) => !first.includes(p.id)).every((p) => p.inRound));
+  room.destroy();
+});
+
+test('tiến lên: chặt xong mà vòng đóng ngay vẫn báo được, có kèm tiếng', (t) => {
+  const room = new Room('TEST', { game: 'tienlen', times: DEFAULT_TIMES, onEmpty() {} });
+  t.after(() => room.destroy());
+  const got = [];
+  for (const name of 'ABC') room.add({ name, ws: { readyState: 1, send: (m) => got.push(JSON.parse(m)), close() {} } });
+  const [a, b, c] = room.players;
+  const quad = [5, 18, 31, 44]; // tứ quý 6
+  room.tl = new TienLen([[a.id, [1]], [b.id, [3, 4]], [c.id, [...quad, 8]]], a.id);
+  [b, c].forEach((p) => room.tl.moved.add(p.id));
+  room.phase = 'turn';
+  for (const p of room.players) Object.assign(p, { inRound: true, bet: 10000, hands: [{ cards: room.tl.hands.get(p.id) }] });
+  room.play(a, [1]); // ra heo, về nhất
+  room.pass(b);
+  room.play(c, quad);
+  assert.equal(room.tl.trick, null);
+  assert.equal(room.tl.turn, c.id);
+  assert.deepEqual(got.findLast((m) => m.t === 'notice'), { t: 'notice', text: 'C chặt bằng tứ quý 6!', fx: 'chop' });
 });
 
 test('không đặt cược thì nghỉ ván, không bị ghi sổ', async (t) => {

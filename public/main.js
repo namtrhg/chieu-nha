@@ -1,6 +1,8 @@
 import * as view from './scene.js';
 import * as sound from './sound.js';
-import { GAMES, NOTES, MAX_BET, MAX_CARDS, PLAYER_MIN, DEALER_MIN } from '/shared/rules.js';
+import { QUICK, chatSound, handSound, moveSounds, resultSound } from '/shared/fun.js';
+import { GAMES, NOTES, STAKES, MAX_BET, MAX_CARDS, MAX_DOORS, PLAYER_MIN, DEALER_MIN, rankOf, suitOf } from '/shared/rules.js';
+import { beats, combo, moves, suggest } from '/shared/tienlen.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -13,18 +15,24 @@ const signedShort = (n) => (n ? sign(n) + short(n) : '0đ');
 const full = (n) => `${num(Math.abs(n))}đ`;
 const signedFull = (n) => sign(n) + full(n);
 const NOTE_CSS = { 10000: ['#d8c676', '#4f4212'], 20000: ['#92b4e2', '#1d3a6b'], 50000: ['#e6a5b9', '#6b2038'], 100000: ['#95c48f', '#1f4a26'], 200000: ['#dba287', '#5a2415'], 500000: ['#6fbccf', '#0e3f4e'] };
-const QUICK = ['Nặn đi!', 'Đen thôi, đỏ quên đi', 'Ăn rồi!', 'Nhanh lên nào', 'Nhà cái run chưa?', 'Hay lắm!'];
 
 let ws = null;
 let state = null;
 let session = null;      // { code, token }: chỉ sống trong tab này, để F5 không mất chỗ
 let lan = null;
 let deadline = 0;
-let peeled = 0;            // số lá của mình đã lật
+let peeled = [];           // số lá của mình đã lật ở từng cửa
+let focus = 0;             // xì dách nhiều cửa: cửa đang cầm
+let focusTimer = null;
+let heard = new Set();     // tay bài đã kêu tiếng lúc nặn xong
+let nagged = '';           // lượt đã bị dế nhắc vì sắp hết giờ
+let chatFx = 0;
+let selected = new Set();  // tiến lên: các lá đang chọn
 let book = { rows: [], history: [] };
 let draft = 0;             // số tiền đang chọn để đặt
 let remembered = false;    // đang hiện mức ván trước: chạm tờ tiền là chọn lại từ đầu
 let lastBet = +localStorage.getItem('lastBet') || 50000;
+let doors = Math.min(MAX_DOORS, Math.max(1, +localStorage.getItem('doors') || 1));
 let pending = '';          // đã gửi lệnh ở trạng thái này, khoá nút để khỏi bấm đúp
 let wake = null;
 let retry = null;
@@ -69,7 +77,7 @@ function receive(m) {
   } else if (m.t === 'state') onState(m);
   else if (m.t === 'book') { book = m; if ($('book').open) renderBook(); }
   else if (m.t === 'chat') onChat(m);
-  else if (m.t === 'notice') toast(m.text);
+  else if (m.t === 'notice') { toast(m.text); if (m.fx) sound.play(m.fx); }
   else if (m.t === 'error') {
     if (m.gone) { session = null; toLobby(state ? m.text : ''); }
     else { lobbyError(m.text); const s = ws; ws = null; s?.close(); }
@@ -114,6 +122,9 @@ const me = () => state.players.find((p) => p.id === state.me);
 const nameOf = (id) => state.players.find((p) => p.id === id)?.name ?? '';
 
 const role = () => GAMES[state.game].role;
+const doorName = (k) => `Cửa ${k + 1}`;
+const handOpen = (h, k) => h.shown || (peeled[k] || 0) >= h.count; // đã lật hết lá của cửa này
+const cardName = (c) => `${{ 1: 'Át', 11: 'J', 12: 'Q', 13: 'K' }[rankOf(c)] || rankOf(c)} ${['bích', 'tép', 'cơ', 'rô'][suitOf(c)]}`;
 const waitingNames = (list) => (list.length === 1 ? list[0].name : `${list.length} người`);
 
 function onState(s) {
@@ -125,13 +136,22 @@ function onState(s) {
     pending = '';
     if (s.phase !== 'result') $('banner').className = '';
     if (s.phase === 'betting') {
-      peeled = 0;
+      peeled = []; heard.clear(); selected.clear(); setFocus(0);
       draft = lastBet; remembered = true;
       if (s.bankerId !== s.me && me().inRound) alertTurn();
     }
     if (s.phase === 'dealer' && s.bankerId === s.me) alertTurn();
   }
+  if (s.phase === 'turn') {
+    if (s.tl.turn === s.me && prev?.tl?.turn !== s.me) alertTurn();
+    const left = me().hands[0]?.cards ?? [];
+    for (const c of selected) if (!left.includes(c)) selected.delete(c);
+  } else selected.clear();
+  moveSounds(prev, s).forEach(sound.play);
+  view.setSelected(selected);
   view.sync(s);
+  hearHands();
+  nextDoor();
   document.documentElement.style.setProperty('--late', `${(view.dealLeft() + (s.phase === 'result' ? 1 : .5)).toFixed(2)}s`);
   if (s.phase === 'result' && prev && turned) { view.celebrate(s); showBanner(); }
   $('roomCode').textContent = s.code;
@@ -139,22 +159,60 @@ function onState(s) {
   renderHud();
   renderMenu();
 }
+function setFocus(k) {
+  clearTimeout(focusTimer); focusTimer = null;
+  focus = k;
+  view.setFocus(k);
+}
+/** Cửa đang cầm đã xong và đã xem hết bài: lát nữa tự chuyển sang cửa kế. */
+function nextDoor() {
+  const s = state, hands = me().hands;
+  if (s.phase !== 'play' || hands.length < 2 || focusTimer || !hands[focus].done || !handOpen(hands[focus], focus)) return;
+  const k = hands.findIndex((h) => !h.done);
+  if (k < 0) return;
+  focusTimer = setTimeout(() => { if (state === null) return; setFocus(k); renderHud(); }, 1100 + 1000 * view.dealLeft());
+}
+function tapCard(c) {
+  if (state?.phase !== 'turn') return;
+  if (!selected.delete(c)) selected.add(c);
+  renderHud();
+}
+/** Lật hết một tay bài mới kêu, để không lộ bài khi còn đang nặn. */
+function hearHands() {
+  if (!['peek', 'play', 'dealer'].includes(state.phase)) return;
+  me().hands.forEach((h, k) => {
+    const key = `${k}:${h.count}`;
+    if (!h.cards || !handOpen(h, k) || heard.has(key)) return;
+    heard.add(key);
+    const fx = handSound(state.game, h.cards);
+    if (fx) setTimeout(() => sound.play(fx), (h.shown ? 700 : 250) + 1000 * view.dealLeft());
+  });
+}
+/** Đang đến lượt mình mà sắp hết giờ. */
+function nag() {
+  const m = me(), key = `${state.round}${state.phase}${state.tl?.trick?.cards}`;
+  const waiting = state.phase === 'turn' ? state.tl.turn === state.me : state.phase === 'betting' && m.inRound && !m.bet && state.bankerId !== state.me;
+  if (!waiting || nagged === key) return;
+  nagged = key;
+  sound.play('crickets');
+}
 function alertTurn() { sound.play('turn'); navigator.vibrate?.(60); }
 
 function showBanner() {
   const m = me();
   if (!m.inRound) return;
   const b = $('banner');
-  b.replaceChildren(el('b', tone(m.delta), m.delta ? signedFull(m.delta) : 'Hoà'), el('span', '', m.label));
+  b.replaceChildren(el('b', tone(m.delta), m.delta ? signedFull(m.delta) : 'Hoà'), el('span', '', m.hands.length > 1 ? `${m.hands.length} cửa` : m.hands[0].label));
   if (state.nextBankerId !== state.bankerId) {
     const verb = state.game === 'bacay' ? 'cầm chương' : 'làm cái';
     b.append(document.createElement('br'), el('span', '', state.nextBankerId === state.me ? `Bạn ${verb} ván sau` : `${nameOf(state.nextBankerId)} ${verb} ván sau`));
   }
   b.className = 'on';
-  if (m.delta) setTimeout(() => { sound.play(m.delta > 0 ? 'win' : 'lose'); if (m.delta > 0) navigator.vibrate?.([40, 60, 40]); }, 1000 * (1 + view.dealLeft()));
+  const fx = resultSound(state);
+  setTimeout(() => { sound.play(fx); if (m.delta > 0) navigator.vibrate?.([40, 60, 40]); }, 1000 * (1 + view.dealLeft()));
 }
 
-const lockKey = () => { const m = me(); return `${state.round}${state.phase}|${m.count}|${m.shown}|${m.bet}|${m.done}|${m.inRound}`; };
+const lockKey = () => { const m = me(); return `${state.round}${state.phase}|${m.hands.map((h) => [h.count, h.shown, h.done])}|${m.bet}|${m.inRound}|${state.tl?.turn}|${state.tl?.trick?.cards}`; };
 function act(msg) {
   send(msg);
   const key = pending = lockKey();
@@ -167,16 +225,71 @@ function statusText() {
   if (s.phase === 'waiting') return s.players.length < 2 ? 'Rủ thêm bạn hoặc thêm máy để chơi' : `${GAMES[s.game].name}: đủ người rồi, bắt đầu thôi`;
   if (s.phase === 'result') return s.nextGame !== s.game ? `Ván sau chơi ${GAMES[s.nextGame].name}` : 'Ván mới sắp bắt đầu';
   if (!m.inRound) return 'Bạn nghỉ ván này, chờ ván sau';
+  if (s.phase === 'turn') {
+    if (s.tl.turn === s.me) return 'Đến lượt bạn';
+    return `${s.tl.places[s.me] ? `Bạn về ${s.tl.places[s.me].toLowerCase()}, đang đến lượt` : 'Đến lượt'} ${nameOf(s.tl.turn)}`;
+  }
+  if (s.phase === 'betting' && s.game === 'tienlen') return m.bet ? 'Chờ người khác vào ván' : 'Vào ván này không?';
   if (s.phase === 'betting') {
     if (boss) return `Bạn là ${role().toLowerCase()}, chờ cả bàn đặt cược`;
     return m.bet ? 'Chờ người khác đặt cược' : `Đặt cược với ${role().toLowerCase()} ${banker}`;
   }
-  if (s.phase === 'peek') return m.shown ? `Chờ ${waitingNames(s.players.filter((p) => p.inRound && !p.shown))} ngửa bài` : peeled < m.count ? 'Kéo mép lá bài để nặn' : 'Ngửa bài để so với cả bàn';
+  if (s.phase === 'peek') return m.hands[0].shown ? `Chờ ${waitingNames(s.players.filter((p) => p.inRound && !p.hands[0].shown))} ngửa bài` : !handOpen(m.hands[0], 0) ? 'Kéo mép lá bài để nặn' : 'Ngửa bài để so với cả bàn';
   if (s.phase === 'play') {
-    if (!boss && !m.done) return peeled < m.count ? 'Kéo mép lá bài để nặn' : 'Rút thêm hay dằn?';
-    return `Chờ ${waitingNames(s.players.filter((p) => p.inRound && !p.done && p.id !== s.bankerId))} rút bài`;
+    if (!boss && m.hands.some((h) => !h.done)) {
+      const at = m.hands.length > 1 ? `${doorName(focus)}: ` : '';
+      if (!handOpen(m.hands[focus], focus)) return `${at}${at ? 'kéo' : 'Kéo'} mép lá bài để nặn`;
+      return m.hands[focus].done ? 'Sang cửa tiếp theo' : `${at}${at ? 'rút' : 'Rút'} thêm hay dằn?`;
+    }
+    return `Chờ ${waitingNames(s.players.filter((p) => p.inRound && p.id !== s.bankerId && p.hands.some((h) => !h.done)))} rút bài`;
   }
   return boss ? 'Bạn là cái: rút thêm hoặc xét bài' : `Cái ${banker} đang rút bài`;
+}
+
+const betText = (p) => short(p.bet) + (p.doors > 1 ? ` × ${p.doors}` : '');
+/** Hàng nút chọn một trong nhiều: { text, sub, tone, on, off, fn }. */
+function picks(list, name) {
+  const row = el('div', 'picks');
+  row.setAttribute('role', 'group'); row.setAttribute('aria-label', name);
+  for (const o of list) {
+    const b = el('button', '', o.text);
+    b.type = 'button';
+    if (o.sub) b.append(el('small', o.tone, o.sub));
+    b.setAttribute('aria-pressed', !!o.on);
+    b.disabled = !!o.off;
+    b.onclick = o.fn;
+    row.append(b);
+  }
+  return row;
+}
+const stakePicks = () => STAKES.map((v) => ({ text: short(v), on: v === state.nextStake, fn: () => send({ t: 'setStake', amount: v }) }));
+
+/** Nút bấm khi đang chơi tiến lên. */
+function tienLenItems(items, btn) {
+  const { tl } = state, cards = me().hands[0].cards;
+  if (!cards.length) return;
+  if (tl.turn !== state.me) {
+    if (tl.trick) items.push({ hint: `${tl.trick.by === state.me ? 'Bạn' : nameOf(tl.trick.by)} đánh ${tl.trick.label}` });
+    return;
+  }
+  const trick = tl.trick?.cards ?? null, list = [...selected], c = combo(list);
+  const can = moves(cards, trick, tl.must).length > 0;
+  const bad = !list.length ? (!can ? 'Không có bài chặn được' : trick ? `Chặn ${tl.trick.label}` : tl.must != null ? `Bạn đánh trước, phải có ${cardName(tl.must)}` : 'Bạn đánh trước')
+    : !c ? 'Bộ bài này không đánh được'
+      : tl.must != null && !list.includes(tl.must) ? `Phải có ${cardName(tl.must)}`
+        : trick && !beats(c, combo(trick)) ? `Chưa chặn được ${tl.trick.label}` : '';
+  items.push({ hint: bad || `Đánh ${c.label}` });
+  if (trick) btn('Bỏ lượt', () => { selected.clear(); act({ t: 'pass' }); }, { primary: !can });
+  if (can) {
+    btn('Gợi ý', () => {
+      const danger = state.players.some((p) => p.id !== state.me && p.hands[0]?.count > 0 && p.hands[0].count <= 2);
+      const pick = suggest(cards, trick, tl.must, danger) || moves(cards, trick, tl.must)[0].cards;
+      selected.clear();
+      pick.forEach((x) => selected.add(x));
+      renderHud();
+    });
+    btn('Đánh', () => act({ t: 'play', cards: list }), { primary: true, off: !!bad });
+  }
 }
 
 let actionKey = '';
@@ -188,43 +301,67 @@ function renderHud() {
   const info = $('meInfo');
   info.replaceChildren(el('b', '', m.name), ' ', el('span', `coin ${tone(m.net)}`, signedShort(m.net)));
   if (boss && s.phase !== 'waiting') info.append(' ', el('span', 'role', role()));
-  if (m.bet && s.phase !== 'waiting') info.append(' ', el('span', '', `cược ${short(m.bet)}`));
+  if (m.bet && s.phase !== 'waiting') info.append(' ', el('span', '', `cược ${betText(m)}`));
 
   const locked = pending !== '' && pending === lockKey();
   const items = []; // { hint } | { sum } | { notes } | { text, fn, primary, off }
   const btn = (text, fn, o = {}) => items.push({ text, fn, primary: !!o.primary, off: !!o.off || locked });
-  const open = m.count > 0 && peeled >= m.count; // đã lật hết bài của mình
-  const hand = m.cards && open ? GAMES[s.game].evaluate(m.cards) : null;
+  const cur = m.hands[focus];
+  const open = !!cur && handOpen(cur, focus); // đã lật hết bài của cửa đang cầm
+  const hand = open && s.game !== 'tienlen' ? GAMES[s.game].evaluate(cur.cards) : null;
+  const tienlen = s.game === 'tienlen';
+  if (m.hands.length > 1) items.push({ name: 'Các cửa của bạn', picks: m.hands.map((h, k) => ({
+    text: doorName(k),
+    sub: (handOpen(h, k) ? GAMES.xidach.evaluate(h.cards).label : 'chưa lật') + (h.checked || s.phase === 'result' ? `, ${h.delta ? signedShort(h.delta) : 'hoà'}` : ''),
+    tone: h.checked || s.phase === 'result' ? tone(h.delta) : '',
+    on: k === focus && s.phase !== 'result',
+    fn: () => { setFocus(k); renderHud(); },
+  })) });
   if (s.phase === 'waiting') {
+    if (tienlen) items.push({ hint: `Mức cược ${full(s.nextStake)}` });
+    if (tienlen && s.hostId === s.me) items.push({ name: 'Mức cược', picks: stakePicks() });
     if (s.hostId === s.me) btn('Thêm máy', () => send({ t: 'addBot' }), { off: s.players.length >= 8 });
     btn('Bắt đầu', () => send({ t: 'start' }), { primary: true, off: s.players.length < 2 });
+  } else if (s.phase === 'betting' && tienlen) {
+    if (m.inRound && !m.bet) {
+      items.push({ hint: `Mức cược ${full(s.stake)}` });
+      btn('Nghỉ ván', () => act({ t: 'skip' }));
+      btn('Vào ván', () => act({ t: 'bet', amount: s.stake }), { primary: true });
+    }
+  } else if (s.phase === 'turn') {
+    if (m.inRound) tienLenItems(items, btn);
   } else if (s.phase === 'betting' && m.inRound && !boss && !m.bet) {
-    items.push({ sum: full(draft) }, { notes: true, off: locked });
+    const many = s.game === 'xidach' ? doors : 1;
+    items.push({ sum: full(draft), sub: many > 1 ? `× ${many} cửa = ${full(draft * many)}` : '' }, { notes: true, off: locked });
+    if (s.game === 'xidach') items.push({ name: 'Số cửa', picks: Array.from({ length: MAX_DOORS }, (_, i) => ({
+      text: `${i + 1} cửa`, on: doors === i + 1, off: locked, fn: () => { doors = i + 1; localStorage.setItem('doors', doors); renderHud(); },
+    })) });
     btn('Xoá', () => { draft = 0; remembered = false; renderHud(); }, { off: !draft });
     btn('Nghỉ ván', () => act({ t: 'skip' }));
-    btn('Đặt cược', () => { lastBet = draft; localStorage.setItem('lastBet', draft); act({ t: 'bet', amount: draft }); }, { primary: true, off: !draft });
-  } else if (['peek', 'play', 'dealer'].includes(s.phase) && m.inRound && !m.shown) {
-    if (hand) items.push({ hint: `Bài của bạn: ${hand.label}` });
+    btn('Đặt cược', () => { lastBet = draft; localStorage.setItem('lastBet', draft); act({ t: 'bet', amount: draft, doors: many }); }, { primary: true, off: !draft });
+  } else if (['peek', 'play', 'dealer'].includes(s.phase) && m.inRound && cur && !cur.shown) {
+    if (hand && m.hands.length < 2) items.push({ hint: `Bài của bạn: ${hand.label}` });
     if (!open) btn('Lật nhanh', () => view.peelAll());
     else if (s.phase === 'peek') btn('Ngửa bài', () => act({ t: 'show' }), { primary: true });
-    else if (s.phase === 'play' && !boss && !m.done) {
-      btn('Rút thêm', () => act({ t: 'hit' }), { primary: hand.points < PLAYER_MIN, off: m.count >= MAX_CARDS });
-      btn(hand.points < PLAYER_MIN ? `Dằn (đủ ${PLAYER_MIN})` : 'Dằn', () => act({ t: 'stand' }), { primary: hand.points >= PLAYER_MIN, off: hand.points < PLAYER_MIN });
+    else if (s.phase === 'play' && !boss && !cur.done) {
+      btn('Rút thêm', () => act({ t: 'hit', hand: focus }), { primary: hand.points < PLAYER_MIN, off: cur.count >= MAX_CARDS });
+      btn(hand.points < PLAYER_MIN ? `Dằn (đủ ${PLAYER_MIN})` : 'Dằn', () => act({ t: 'stand', hand: focus }), { primary: hand.points >= PLAYER_MIN, off: hand.points < PLAYER_MIN });
     } else if (s.phase === 'dealer' && boss) {
       btn('Rút thêm', () => act({ t: 'hit' }), { primary: hand.points < DEALER_MIN });
       btn(hand.points < DEALER_MIN ? `Xét hết (đủ ${DEALER_MIN})` : 'Xét hết', () => act({ t: 'stand' }), { primary: hand.points >= DEALER_MIN, off: hand.points < DEALER_MIN });
     }
-  } else if (s.phase === 'dealer' && m.checked) {
-    items.push({ hint: `${m.label}${m.against ? `, cái ${m.against}` : ''}: ${m.delta ? signedFull(m.delta) : 'hoà'}` });
+  } else if (['play', 'dealer'].includes(s.phase) && cur?.checked && m.hands.length < 2) {
+    items.push({ hint: `${cur.label}${cur.against ? `, cái ${cur.against}` : ''}: ${cur.delta ? signedFull(cur.delta) : 'hoà'}` });
   }
 
   // chỉ dựng lại khi thật sự đổi, để ngón tay đang chạm không bị mất nút
-  const key = `${s.round}${s.phase}${JSON.stringify(items)}`;
+  const key = `${s.round}${s.phase}${JSON.stringify(items)}${s.game}${[...selected]}|${s.tl?.trick?.cards}`;
   if (key === actionKey) return;
   actionKey = key;
   $('actions').replaceChildren(...items.map((it) => {
     if (it.hint) return el('div', 'hint', it.hint);
-    if (it.sum) return el('div', 'sum', it.sum);
+    if (it.picks) return picks(it.picks, it.name);
+    if (it.sum) { const d = el('div', 'sum', it.sum); if (it.sub) d.append(el('small', '', it.sub)); return d; }
     if (it.notes) {
       const g = el('div', 'notes');
       for (const v of NOTES) {
@@ -263,7 +400,7 @@ function renderBook() {
       one.append(el('b', tone(d), d ? signedShort(d) : 'hoà'));
       line.append(one);
     }
-    li.append(el('small', '', `Ván ${h.n}, ${GAMES[h.game].name}, ${names[h.banker] ?? ''} ${h.game === 'bacay' ? 'cầm chương' : 'làm cái'}`), line);
+    li.append(el('small', '', `Ván ${h.n}, ${GAMES[h.game].name}, ${h.banker ? `${names[h.banker] ?? ''} ${h.game === 'bacay' ? 'cầm chương' : 'làm cái'}` : `mức ${short(h.stake)}`}`), line);
     list.append(li);
   }
   body.replaceChildren(table, el('h3', '', 'Từng ván'), list);
@@ -280,6 +417,12 @@ function renderMenu() {
   $('hostMenu').hidden = state.hostId !== state.me;
   const pick = document.querySelector(`#gameSwitch [value="${state.nextGame}"]`);
   if (pick) pick.checked = true;
+  const tl = state.nextGame === 'tienlen';
+  const stakeKey = tl ? state.nextStake : '';
+  if ($('stakeMenu').dataset.key !== String(stakeKey)) {
+    $('stakeMenu').dataset.key = stakeKey;
+    $('stakeMenu').replaceChildren(...(tl ? [el('p', '', 'Mức cược tiến lên, áp dụng từ ván sau'), picks(stakePicks(), 'Mức cược')] : []));
+  }
   $('addBot').disabled = state.players.length >= 8;
   $('removeBot').disabled = !state.players.some((p) => p.bot && !p.left);
 }
@@ -301,13 +444,14 @@ function renderTags() {
       $('labels').append(root);
       tags.set(p.id, t);
     }
-    const boss = p.id === state.bankerId && state.phase !== 'waiting';
-    t.root.className = `tag${boss ? ' banker' : ''}${p.online && !p.left ? '' : ' off'}`;
+    const boss = p.id === state.bankerId && state.phase !== 'waiting', tl = state.tl;
+    t.root.className = `tag${boss ? ' banker' : ''}${tl?.turn === p.id ? ' turn' : ''}${p.online && !p.left ? '' : ' off'}`;
     const mine = state.phase === 'dealer' && state.bankerId === state.me ? me() : null;
-    const canCheck = !!mine && p.inRound && !p.checked && peeled >= mine.count && GAMES.xidach.evaluate(mine.cards).points >= DEALER_MIN;
-    const key = JSON.stringify([p, boss, state.phase, canCheck]);
+    const canCheck = !!mine && p.inRound && p.hands.some((h) => !h.checked) && handOpen(mine.hands[0], 0) && GAMES.xidach.evaluate(mine.hands[0].cards).points >= DEALER_MIN;
+    const key = JSON.stringify([p, boss, state.phase, canCheck, tl && [tl.turn === p.id, tl.passed.includes(p.id), tl.places[p.id]]]);
     if (t.key === key) continue; // giữ nguyên DOM để hiệu ứng không chạy lại
     t.key = key;
+    t.top = 0; // đo lại ở khung hình sau
     t.box.replaceChildren(el('div', 'name', p.name));
     const line = el('div');
     line.append(el('span', `coin ${tone(p.net)}`, signedShort(p.net)));
@@ -315,18 +459,32 @@ function renderTags() {
     t.box.append(line);
     if (p.left) t.box.append(el('div', '', 'Đã rời bàn'));
     else if (!p.online) t.box.append(el('div', '', 'Mất kết nối'));
-    if (p.bet && ['betting', 'peek', 'play', 'dealer'].includes(state.phase) && !p.checked) t.box.append(el('div', '', `Cược ${short(p.bet)}`));
+    const many = p.hands.length > 1;
+    if (p.bet && !tl && ['betting', 'peek', 'play', 'dealer'].includes(state.phase) && p.hands.every((h) => !h.checked)) t.box.append(el('div', '', state.game === 'tienlen' ? 'Vào ván' : `Cược ${betText(p)}`));
     if (!p.inRound && state.phase !== 'waiting' && !p.left) t.box.append(el('div', '', 'Nghỉ ván'));
-    if (state.phase === 'play' && p.inRound && !boss && !p.checked) t.box.append(el('div', '', p.done ? `Xong, ${p.count} lá` : `${p.count} lá`));
-    if (p.label && state.phase !== 'waiting') {
-      const h = el('div', 'hand late', p.label);
-      if (state.phase === 'result' || p.checked) h.append(' ', el('span', tone(p.delta), p.delta ? signedShort(p.delta) : 'hoà'));
-      t.box.append(h);
+    if (state.phase === 'play' && p.inRound && !boss && p.hands.some((h) => !h.checked)) {
+      const done = p.hands.filter((h) => h.done).length, total = p.hands.reduce((n, h) => n + h.count, 0);
+      t.box.append(el('div', '', many ? (done === p.hands.length ? 'Xong' : `Xong ${done}/${p.hands.length} cửa`) : done ? `Xong, ${total} lá` : `${total} lá`));
     }
+    if (state.phase === 'turn' && p.inRound) t.box.append(el('div', '', tl.places[p.id] ? tl.places[p.id] : `${p.hands[0].count} lá${tl.passed.includes(p.id) ? ', bỏ lượt' : ''}`));
+    if (state.phase !== 'waiting') p.hands.forEach((h, k) => {
+      if (!h.label) return;
+      const line = el('div', 'hand late', `${many ? `${k + 1}: ` : ''}${h.label}`);
+      if (state.phase === 'result' || h.checked) {
+        const d = boss ? p.delta : h.delta; // cái chỉ có một tay bài nhưng ăn thua với mọi cửa
+        line.append(' ', el('span', tone(d), d ? signedShort(d) : 'hoà'));
+      }
+      t.box.append(line);
+    });
     if (canCheck) {
-      const b = el('button', 'primary', 'Xét');
-      b.onclick = () => { b.disabled = true; send({ t: 'check', id: p.id }); };
-      t.box.append(b);
+      const row = el('div', 'checks');
+      p.hands.forEach((h, k) => {
+        if (h.checked) return;
+        const b = el('button', 'primary', many ? `Xét ${k + 1}` : 'Xét');
+        b.onclick = () => { b.disabled = true; send({ t: 'check', id: p.id, hand: k }); };
+        row.append(b);
+      });
+      t.box.append(row);
     }
   }
   for (const [id, t] of tags) if (!alive.has(id)) { t.root.remove(); tags.delete(id); }
@@ -340,6 +498,8 @@ function onChat({ id, name, text }) {
   log.append(line);
   while (log.childElementCount > 60) log.firstChild.remove();
   log.scrollTop = log.scrollHeight;
+  const fx = chatSound(text);
+  if (fx && performance.now() - chatFx > 700) { chatFx = performance.now(); sound.play(fx); } // bấm liên tục cũng không ồn
   const b = id === state?.me ? $('myBubble') : tags.get(id)?.bubble;
   if (!b) return;
   b.textContent = text;
@@ -347,7 +507,7 @@ function onChat({ id, name, text }) {
   clearTimeout(b.timer);
   b.timer = setTimeout(() => b.classList.remove('on'), 4500);
 }
-for (const q of QUICK) { const b = el('button', '', q); b.type = 'button'; b.onclick = () => { send({ t: 'chat', text: q }); $('chat').hidden = true; }; $('quickChat').append(b); }
+for (const q of QUICK) { const b = el('button', q.fx ? 'fx' : '', q.text); b.type = 'button'; b.onclick = () => { send({ t: 'chat', text: q.text }); $('chat').hidden = true; }; $('quickChat').append(b); }
 $('chatBtn').onclick = () => { $('chat').hidden = !$('chat').hidden; };
 $('chatForm').onsubmit = (e) => { e.preventDefault(); const i = $('chatInput'); if (i.value.trim()) send({ t: 'chat', text: i.value }); i.value = ''; };
 
@@ -384,21 +544,26 @@ $('soundBtn').onclick = () => { sound.toggle(); paintSound(); };
 paintSound();
 document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => $(b.dataset.open).showModal(); });
 
-view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { renderHud(); renderTags(); } } });
+view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard });
 await Promise.race([
   Promise.all([document.fonts.load('700 58px Phudu', 'AJQK0123456789'), document.fonts.ready]),
   new Promise((r) => setTimeout(r, 2500)),
 ]);
+addEventListener('resize', () => { for (const t of tags.values()) t.top = 0; });
 view.showLobby();
 view.start(() => {
   view.eachHead((id, x, y) => {
     const t = tags.get(id);
-    if (t) t.root.style.transform = `translate(${Math.min(innerWidth - 56, Math.max(56, x)).toFixed(1)}px, ${Math.max(118, y).toFixed(1)}px)`;
+    if (!t) return;
+    t.top ||= $('timer').getBoundingClientRect().bottom + 6 + t.box.offsetHeight; // không đè lên dòng trạng thái
+    t.root.style.transform = `translate(${Math.min(innerWidth - 56, Math.max(56, x)).toFixed(1)}px, ${Math.max(t.top, y).toFixed(1)}px)`;
   });
   if (state?.total) {
     const f = Math.max(0, (deadline - performance.now()) / state.total);
     $('timer').firstElementChild.style.transform = `scaleX(${f})`;
-    $('timer').classList.toggle('urgent', f < .25 && state.phase !== 'result');
+    const urgent = f < .25 && state.phase !== 'result';
+    $('timer').classList.toggle('urgent', urgent);
+    if (urgent) nag();
   }
 });
 if (session) connect({ t: 'resume', ...session });
