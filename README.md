@@ -25,21 +25,12 @@ Bước deploy chỉ chạy khi đã khai báo `DEPLOY_HOST`; chưa có thì CI 
 
 Máy chủ dùng chung với `miso.com.vn`: Caddy chạy trong Docker, thuộc dự án `daily-report`, và user `deploy` đã có sẵn. Game vào chung mạng `daily-report_default` với Caddy, không mở cổng nào ra ngoài. Mạng khác tên thì sửa ở đầu `deploy/chieu-nha-deploy`.
 
-1. Chép `deploy/chieu-nha-deploy` lên máy, rồi bằng quyền root: `install -o root -g root -m 755 chieu-nha-deploy /usr/local/bin/`
-2. Tạo cặp khoá riêng cho CI, **thêm** khoá công khai thành một dòng mới trong `/home/deploy/.ssh/authorized_keys` (giữ nguyên các dòng cũ của dự án khác). Phần đầu dòng khiến khoá này chỉ gọi được script deploy, không mở được shell:
+    scp deploy/chieu-nha-deploy deploy/setup-server.sh root@222.255.215.245:/root/
+    ssh root@222.255.215.245 bash /root/setup-server.sh
 
-       command="/usr/local/bin/chieu-nha-deploy",restrict ssh-ed25519 AAAA...
+Script cài lệnh deploy, thêm khoá của CI vào user `deploy` (khoá này chỉ gọi được lệnh deploy, không mở được shell) và nạp lại Caddy mà không làm gián đoạn các trang khác. Đổi khoá CI thì sửa dòng `key=` trong script.
 
-3. Thêm khối này vào `deploy/Caddyfile` **trong repo `miso.com.vn`**. Đừng sửa thẳng trên máy chủ: CI của repo đó chạy `git pull --ff-only`, file bị sửa tay sẽ làm nó hỏng.
-
-       game.miso.com.vn {
-           encode zstd gzip
-           reverse_proxy chieu-nha:3300
-       }
-
-4. Sau khi máy chủ đã `git pull`, nạp lại Caddy từ thư mục của repo đó. Đọc qua stdin vì container vẫn giữ file cũ cho tới khi khởi động lại; các trang khác không bị gián đoạn:
-
-       docker exec -i daily-report-caddy-1 caddy reload --config - --adapter caddyfile < deploy/Caddyfile
+Khối `game.miso.com.vn` nằm ở `deploy/Caddyfile` **trong repo `miso.com.vn`**. Đừng sửa thẳng trên máy chủ: CI của repo đó chạy `git pull --ff-only`, file bị sửa tay có thể làm nó hỏng.
 
 ### Khai báo trên GitHub
 
