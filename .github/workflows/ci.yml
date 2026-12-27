@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build image
+        run: docker build -t chieu-nha .
+      - name: Chơi thử trên image vừa build
+        run: |
+          docker run -d --name game -p 3300:3300 chieu-nha
+          npm run smoke -- http://localhost:3300
+      - name: Log của container khi lỗi
+        if: failure()
+        run: docker logs game

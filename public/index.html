@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chiếu Nhà: 3 cây và xì dách 3D cùng bạn bè</title>
+<meta name="description" content="Chơi 3 cây và xì dách 3D nhiều người trên trình duyệt, có sổ ghi lời lỗ, không cần đăng nhập.">
+<meta name="theme-color" content="#0b1f24">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/vendor/fonts/phudu/700.css">
+<link rel="stylesheet" href="/vendor/fonts/be-vietnam-pro/500.css">
+<link rel="stylesheet" href="/vendor/fonts/be-vietnam-pro/700.css">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/jsm/" } }
+</script>
+</head>
+<body class="in-lobby">
+<canvas id="scene" aria-label="Bàn chơi bài"></canvas>
+<div id="labels"></div>
+
+<main id="lobby">
+  <h1>Chiếu Nhà</h1>
+  <p class="lead">3 cây và xì dách cùng bạn bè. Tiền chỉ ghi sổ, không cần tài khoản.</p>
+  <form id="joinForm" autocomplete="off">
+    <label for="name">Tên của bạn</label>
+    <input id="name" maxlength="16" placeholder="Ví dụ: Anh Tèo">
+    <button type="submit" id="inviteBtn" class="primary" data-mode="code" hidden></button>
+    <fieldset class="seg" id="gamePick">
+      <legend>Chọn trò</legend>
+      <label><input type="radio" name="game" value="bacay" checked><span>3 cây</span></label>
+      <label><input type="radio" name="game" value="xidach"><span>Xì dách</span></label>
+    </fieldset>
+    <button type="submit" id="createBtn" class="primary" data-mode="create">Tạo bàn rủ bạn</button>
+    <button type="submit" id="quickBtn" data-mode="quick">Vào bàn bất kỳ</button>
+    <div class="codeRow">
+      <label for="code">Có mã bàn?</label>
+      <input id="code" maxlength="4" placeholder="ABCD" autocapitalize="characters" spellcheck="false">
+      <button type="submit" data-mode="code">Vào</button>
+    </div>
+    <p id="lobbyError" role="alert"></p>
+  </form>
+  <button class="link" data-open="rules">Xem luật chơi</button>
+</main>
+
+<div id="game">
+  <header>
+    <button id="leaveBtn">Rời bàn</button>
+    <button id="copyBtn" title="Sao chép link mời">Mời: <b id="roomCode"></b></button>
+    <span class="grow"></span>
+    <button id="bookBtn">Bộ đếm</button>
+    <button data-open="menu">Menu</button>
+  </header>
+  <div id="status" aria-live="polite"><span id="statusText"></span><i id="timer"><i></i></i></div>
+  <div id="banner" role="status"></div>
+  <footer>
+    <div id="myBubble" class="bubble"></div>
+    <div id="actions"></div>
+    <div id="meBar">
+      <button id="meInfo" title="Mở bộ đếm"></button>
+      <button id="chatBtn">Nói chuyện</button>
+    </div>
+  </footer>
+  <section id="chat" hidden aria-label="Nói chuyện">
+    <div id="chatLog"></div>
+    <div id="quickChat"></div>
+    <form id="chatForm"><input id="chatInput" maxlength="120" placeholder="Nhắn cả bàn" aria-label="Tin nhắn"><button>Gửi</button></form>
+  </section>
+</div>
+
+<div id="toast" role="status"></div>
+<div id="offline" hidden>Mất kết nối, đang vào lại…</div>
+
+<dialog id="book">
+  <h2>Bộ đếm</h2>
+  <div id="bookBody"></div>
+  <form method="dialog" class="row"><button type="button" id="resetBtn">Xoá sổ</button><button class="primary">Đóng</button></form>
+</dialog>
+
+<dialog id="menu">
+  <h2>Menu</h2>
+  <div id="hostMenu">
+    <fieldset class="seg" id="gameSwitch">
+      <legend>Trò cho ván sau</legend>
+      <label><input type="radio" name="next" value="bacay"><span>3 cây</span></label>
+      <label><input type="radio" name="next" value="xidach"><span>Xì dách</span></label>
+    </fieldset>
+    <div class="row"><button id="addBot">Thêm máy</button><button id="removeBot">Bớt máy</button></div>
+  </div>
+  <div class="row"><button id="soundBtn" aria-pressed="true"></button><button data-open="rules">Luật chơi</button></div>
+  <form method="dialog"><button class="primary">Đóng</button></form>
+</dialog>
+
+<dialog id="rules">
+  <h2>Luật chơi</h2>
+  <p>Tiền trong game chỉ là con số ghi vào sổ. Game không nạp, không rút, không chuyển tiền.</p>
+  <h3>3 cây</h3>
+  <ul>
+    <li>Bộ bài 36 lá từ Át đến 9, mỗi người 3 lá. Cộng điểm rồi lấy hàng đơn vị, tròn chục là <b>10 điểm</b>.</li>
+    <li><b>Sáp</b> (3 lá giống nhau) thắng mọi điểm, sáp Át lớn nhất.</li>
+    <li>Bằng điểm thì so chất: rô, cơ, tép, bích. Cùng chất thì so lá, Át lớn nhất.</li>
+    <li>Mỗi người so riêng với <b>chương</b>. Thắng bằng 10 điểm ăn gấp 2, bằng sáp ăn gấp 3.</li>
+    <li>Ai có 10 điểm hoặc sáp lớn nhất bàn cầm chương ván sau.</li>
+  </ul>
+  <h3>Xì dách</h3>
+  <ul>
+    <li>Bộ bài 52 lá, chia 2 lá, rút tối đa đến 5 lá. J, Q, K tính 10. Át tính 1, 10 hoặc 11 khi có đến 3 lá, từ 4 lá chỉ tính 1.</li>
+    <li>Các nhà con rút bài cùng lúc, đủ <b>16</b> mới được dằn. Quá 21 là quắc.</li>
+    <li><b>Cái</b> rút sau, đủ <b>15</b> thì được xét từng nhà hoặc xét hết. Hai bên cùng quắc thì hoà.</li>
+    <li><b>Xì bàng</b> (2 Át) ăn gấp 3. <b>Xì dách</b> (Át với 10, J, Q, K) ăn gấp 2.</li>
+    <li><b>Ngũ linh</b> (5 lá không quá 21) ăn gấp 2. Cùng ngũ linh thì ít điểm hơn thắng.</li>
+    <li>Ai có xì dách hoặc xì bàng lớn nhất bàn được làm cái ván sau.</li>
+  </ul>
+  <h3>Cách chơi</h3>
+  <p>Kéo lá bài từ mép để nặn từ từ, hoặc chạm một cái để lật ngay. Hết giờ mà chưa đặt cược thì nghỉ ván đó.</p>
+  <form method="dialog"><button class="primary">Đã hiểu</button></form>
+</dialog>
+<script type="module" src="/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,232 @@
+import http from 'node:http';
+import path from 'node:path';
+import os from 'node:os';
+import { randomInt } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { gzip as gzipCb } from 'node:zlib';
+import { WebSocketServer } from 'ws';
+import { Room, DEFAULT_TIMES, MAX_PLAYERS } from './room.js';
+import { GAMES } from './shared/rules.js';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const MOUNTS = {
+  '/shared/': 'shared',
+  '/vendor/three/': 'node_modules/three/build',
+  '/vendor/jsm/': 'node_modules/three/examples/jsm',
+  '/vendor/fonts/': 'node_modules/@fontsource',
+  '/': 'public',
+};
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff',
+};
+const MAX_ROOMS = 500;
+const MAX_CONNECTIONS = 2000;
+const PRODUCTION = process.env.NODE_ENV === 'production';
+const gzip = promisify(gzipCb);
+const gzipped = new Map(); // file -> { body, gz }: thư viện 3D nặng 2 MB, chỉ nén một lần
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // bỏ I, O cho dễ đọc
+
+function lanIp() {
+  for (const list of Object.values(os.networkInterfaces()))
+    for (const i of list) if (i.family === 'IPv4' && !i.internal) return i.address;
+  return null;
+}
+
+async function compress(file, body) {
+  const hit = gzipped.get(file);
+  if (hit?.body.equals(body)) return hit.gz;
+  const gz = await gzip(body);
+  gzipped.set(file, { body, gz });
+  return gz;
+}
+
+async function serveStatic(req, res) {
+  try {
+    let url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (url === '/') url = '/index.html';
+    const mount = Object.keys(MOUNTS).find((m) => url.startsWith(m));
+    const base = path.join(ROOT, MOUNTS[mount]);
+    const file = path.join(base, url.slice(mount.length));
+    const type = MIME[path.extname(file)];
+    if (!file.startsWith(base + path.sep) || !type) throw new Error('not found');
+    let body = await readFile(file);
+    const headers = {
+      'Content-Type': type,
+      'Cache-Control': mount.startsWith('/vendor') ? 'public, max-age=86400' : 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+    };
+    if (!type.startsWith('font/')) {
+      headers.Vary = 'Accept-Encoding';
+      if (/\bgzip\b/.test(req.headers['accept-encoding'])) {
+        body = await compress(file, body);
+        headers['Content-Encoding'] = 'gzip';
+      }
+    }
+    headers['Content-Length'] = body.length;
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : body);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Không tìm thấy');
+  }
+}
+
+const clean = (s, max) => String(s ?? '').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+export function createGame({ times = {} } = {}) {
+  const t = { ...DEFAULT_TIMES, ...times };
+  const rooms = new Map();
+  let closing = false;
+  const server = http.createServer((req, res) => {
+    if (req.url !== '/healthz') return serveStatic(req, res);
+    res.writeHead(closing ? 503 : 200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+    res.end(closing ? 'closing' : 'ok');
+  });
+  const wss = new WebSocketServer({ server, maxPayload: 2048 });
+
+  function newRoom(isPublic, game) {
+    if (rooms.size >= MAX_ROOMS) return null;
+    let code;
+    do code = Array.from({ length: 4 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
+    while (rooms.has(code));
+    const room = new Room(code, { game, isPublic, times: t, onEmpty: (r) => rooms.delete(r.code) });
+    rooms.set(code, room);
+    return room;
+  }
+
+  wss.on('connection', (ws) => {
+    if (closing || wss.clients.size > MAX_CONNECTIONS) { ws.on('error', () => {}); return ws.close(1013); }
+    let room = null;
+    let player = null;
+    let budget = 20; // chống spam: tối đa ~10 tin/giây
+    let refill = Date.now();
+    ws.alive = true;
+    ws.on('pong', () => { ws.alive = true; });
+    ws.on('error', () => {});
+    const reply = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m));
+    const fail = (text, gone = false) => reply({ t: 'error', text, gone });
+    const joined = () => {
+      const ip = !PRODUCTION && lanIp(); // trên máy chủ thật, IP nội bộ vô dụng và không nên lộ
+      reply({ t: 'joined', code: room.code, token: player.token, lan: ip && `http://${ip}:${server.address().port}` });
+    };
+
+    ws.on('message', (raw) => {
+      const now = Date.now();
+      budget = Math.min(20, budget + (now - refill) / 100);
+      refill = now;
+      if (budget < 1) return;
+      budget--;
+      let m;
+      try { m = JSON.parse(raw); } catch { return; }
+      if (!m || typeof m !== 'object') return;
+
+      if (!player) {
+        if (m.t === 'resume') {
+          const r = rooms.get(String(m.code));
+          const p = r?.players.find((q) => !q.bot && !q.left && q.token === m.token);
+          if (!p) return fail('Bàn cũ đã đóng.', true);
+          room = r; player = p;
+          joined();
+          room.attach(p, ws);
+          return;
+        }
+        if (m.t !== 'join') return;
+        const name = clean(m.name, 16) || `Khách ${randomInt(100, 1000)}`;
+        const game = Object.hasOwn(GAMES, m.game) ? m.game : 'bacay';
+        let target;
+        if (m.mode === 'create') target = newRoom(false, game);
+        else if (m.mode === 'quick') {
+          target = [...rooms.values()].find((r) => r.isPublic && r.nextGame === game && r.players.length < MAX_PLAYERS) || newRoom(true, game);
+        } else {
+          target = rooms.get(clean(m.code, 8).toUpperCase());
+          if (!target) return fail('Không có bàn với mã này. Kiểm tra lại mã hoặc tạo bàn mới.');
+        }
+        if (!target) return fail('Máy chủ đang đầy bàn, thử lại sau ít phút.');
+        const p = target.add({ name, ws });
+        if (!p) return fail(`Bàn này đã đủ ${MAX_PLAYERS} người.`);
+        room = target; player = p;
+        joined();
+        room.broadcast();
+        room.sendBook(player);
+        return;
+      }
+
+      if (player.left || player.ws !== ws) return;
+      const isHost = room.host === player;
+      switch (m.t) {
+        case 'start': return room.start();
+        case 'bet': return room.bet(player, m.amount);
+        case 'skip': return room.skip(player);
+        case 'show': return room.show(player);
+        case 'hit': return room.hit(player);
+        case 'stand': return room.stand(player);
+        case 'check': return room.checkOne(player, m.id);
+        case 'setGame': return isHost && room.setGame(m.game);
+        case 'resetBook': return isHost && room.resetBook();
+        case 'addBot': return void (isHost && room.addBot());
+        case 'removeBot': return isHost && room.removeBot();
+        case 'chat': {
+          const text = clean(m.text, 120);
+          return text && room.chat(player, text);
+        }
+        case 'leave': {
+          const r = room, p = player;
+          room = player = null;
+          r.leave(p);
+        }
+      }
+    });
+
+    ws.on('close', () => player && room.disconnect(player, ws));
+  });
+
+  const beat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.alive) { ws.terminate(); continue; }
+      ws.alive = false;
+      ws.ping();
+    }
+  }, 15000);
+  server.on('close', () => clearInterval(beat));
+
+  // Tắt êm khi host triển khai bản mới: báo người chơi, đóng kết nối, ngừng nhận khách.
+  function shutdown() {
+    if (closing) return;
+    closing = true;
+    const bye = JSON.stringify({ t: 'notice', text: 'Máy chủ đang cập nhật, bàn này sẽ đóng.' });
+    for (const ws of wss.clients) {
+      if (ws.readyState === 1) ws.send(bye);
+      ws.close(1012);
+    }
+    for (const r of [...rooms.values()]) r.destroy();
+    server.close();
+    server.closeIdleConnections();
+    setTimeout(() => {
+      wss.clients.forEach((ws) => ws.terminate());
+      server.closeAllConnections();
+    }, 3000).unref();
+  }
+
+  return { server, wss, rooms, shutdown };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { server, shutdown } = createGame();
+  for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, shutdown);
+  let port = Number(process.env.PORT) || 3300;
+  let tries = 0;
+  server.on('error', (e) => {
+    // Cổng mặc định đang bận thì thử cổng kế tiếp; PORT do người dùng chỉ định thì báo lỗi.
+    if (e.code !== 'EADDRINUSE' || process.env.PORT || ++tries > 10) throw e;
+    server.listen(++port);
+  });
+  server.on('listening', () => {
+    console.log(`Chiếu Nhà đang chạy: http://localhost:${port}`);
+    const ip = !PRODUCTION && lanIp();
+    if (ip) console.log(`Máy khác cùng Wi-Fi:   http://${ip}:${port}`);
+  });
+  server.listen(port);
+}

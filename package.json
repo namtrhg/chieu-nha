@@ -1,0 +1,20 @@
+{
+  "name": "ba-cay-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "smoke": "node test/smoke.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@fontsource/be-vietnam-pro": "^6.0.1",
+    "@fontsource/phudu": "^6.0.1",
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  }
+}
