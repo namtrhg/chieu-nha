@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Chạy TRÊN MÁY CHỦ. Nhận image từ stdin, chạy thử, rồi mới thay bản đang chạy; hỏng thì quay về bản cũ.
+#   docker save chieu-nha:<commit> | gzip | ssh deploy@may-chu <commit>
+# Khoá SSH của CI chỉ được phép gọi đúng file này (xem README), nên tham số đến qua SSH_ORIGINAL_COMMAND.
+set -euo pipefail
+
+tag=${SSH_ORIGINAL_COMMAND:-${1:-}}
+[[ $tag =~ ^[0-9a-f]{40}$ ]] || { echo "Cần mã commit đầy đủ 40 ký tự" >&2; exit 2; }
+network=${CHIEU_NHA_NETWORK:-daily-report_default} # mạng Docker mà Caddy đang ở; Caddy gọi game bằng tên chieu-nha:3300
+image=chieu-nha:$tag
+
+exec 9>"/tmp/chieu-nha-deploy-$(id -u).lock"
+flock -w 120 9 || { echo "Đang có lần deploy khác" >&2; exit 1; }
+
+run() { # run <tên> <image> [tham số docker thêm]
+  local name=$1 img=$2; shift 2
+  docker run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --memory 512m --pids-limit 200 --log-opt max-size=10m --log-opt max-file=3 "$@" "$img" >/dev/null
+}
+healthy() {
+  for _ in $(seq 20); do
+    docker exec "$1" wget -qO /dev/null http://127.0.0.1:3300/healthz 2>/dev/null && return 0
+    sleep 1
+  done
+  docker logs --tail 50 "$1" >&2 || true
+  return 1
+}
+serve() { run chieu-nha "$1" --restart unless-stopped --network "$network" && healthy chieu-nha; }
+
+docker network inspect "$network" >/dev/null
+gunzip | docker load >/dev/null
+docker image inspect "$image" >/dev/null
+
+# Bản mới phải khởi động được trước khi đụng tới bản đang chạy
+docker rm -f chieu-nha-next >/dev/null 2>&1 || true
+if ! { run chieu-nha-next "$image" && healthy chieu-nha-next; }; then
+  docker rm -f chieu-nha-next >/dev/null 2>&1 || true
+  echo "Bản mới không khởi động được, giữ nguyên bản đang chạy" >&2
+  exit 1
+fi
+docker rm -f chieu-nha-next >/dev/null
+
+old=$(docker inspect -f '{{.Config.Image}}' chieu-nha 2>/dev/null || true)
+if [[ -n $old ]]; then
+  docker stop -t 10 chieu-nha >/dev/null # gửi SIGTERM để game báo người chơi
+  docker rm chieu-nha >/dev/null
+fi
+if ! serve "$image"; then
+  docker rm -f chieu-nha >/dev/null 2>&1 || true
+  if [[ -n $old ]]; then serve "$old" && echo "Bản mới lỗi, đã quay về $old" >&2; fi
+  exit 1
+fi
+
+# Chỉ giữ bản đang chạy và bản ngay trước đó
+docker images chieu-nha --format '{{.Repository}}:{{.Tag}}' | while read -r i; do
+  [[ $i == "$image" || $i == "$old" ]] || docker rmi "$i" >/dev/null 2>&1 || true
+done
+echo "Đang chạy $image"

@@ -1,4 +1,4 @@
-name: CI
+name: CI/CD
 
 on:
   push:
@@ -27,11 +27,59 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Build image
-        run: docker build -t chieu-nha .
+        run: docker build -t "chieu-nha:$GITHUB_SHA" .
       - name: Chơi thử trên image vừa build
         run: |
-          docker run -d --name game -p 3300:3300 chieu-nha
+          docker run -d --name game -p 3300:3300 "chieu-nha:$GITHUB_SHA"
           npm run smoke -- http://localhost:3300
       - name: Log của container khi lỗi
         if: failure()
         run: docker logs game
+      - name: Đóng gói image cho bước deploy
+        if: github.event_name == 'push' && vars.DEPLOY_HOST != ''
+        run: docker save "chieu-nha:$GITHUB_SHA" | gzip > image.tar.gz
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && vars.DEPLOY_HOST != ''
+        with:
+          name: image
+          path: image.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  # Chỉ chạy khi đã khai báo máy chủ trong Settings → Secrets and variables → Actions
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - name: Đưa image lên máy chủ
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+          PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          REMOTE_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy)
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$REMOTE_USER@$HOST" "$GITHUB_SHA" < image.tar.gz
+          rm ~/.ssh/deploy
+      - name: Chơi thử trên địa chỉ thật
+        run: npm run smoke -- https://game.miso.com.vn
