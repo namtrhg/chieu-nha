@@ -20,7 +20,7 @@ const MOUNTS = {
 };
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff',
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg',
 };
 const MAX_ROOMS = 500;
 const MAX_CONNECTIONS = 2000;
@@ -55,10 +55,10 @@ async function serveStatic(req, res) {
     let body = await readFile(file);
     const headers = {
       'Content-Type': type,
-      'Cache-Control': mount.startsWith('/vendor') ? 'public, max-age=86400' : 'no-cache',
+      'Cache-Control': mount.startsWith('/vendor') || type === 'audio/mpeg' ? 'public, max-age=86400' : 'no-cache',
       'X-Content-Type-Options': 'nosniff',
     };
-    if (!type.startsWith('font/')) {
+    if (!/^(font|audio)\//.test(type)) { // đã nén sẵn
       headers.Vary = 'Accept-Encoding';
       if (/\bgzip\b/.test(req.headers['accept-encoding'])) {
         body = await compress(file, body);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { chatSound, handSound, moveSounds, resultSound, QUICK } from '../shared/fun.js';
 
 // lá = chất * 13 + hạng - 1
@@ -43,4 +43,12 @@ test('tiếng nào được gọi cũng có trong sound.js', async () => {
   for (const name of used) assert.ok(have.has(name), name);
   assert.equal(chatSound('Bủm!'), 'fart');
   assert.equal(chatSound('xin chào'), undefined);
+});
+
+test('file tiếng: đủ mặt, không thừa', async () => {
+  const code = await readFile(new URL('../public/sound.js', import.meta.url), 'utf8');
+  const used = [...code.matchAll(/\['([\w-]+-\d+)'/g)].map((m) => `${m[1]}.mp3`).sort();
+  const have = (await readdir(new URL('../public/sfx/', import.meta.url))).filter((f) => f.endsWith('.mp3')).sort();
+  assert.equal(used.length, 9);
+  assert.deepEqual(used, have);
 });

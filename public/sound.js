@@ -1,4 +1,4 @@
-// Âm thanh tổng hợp bằng WebAudio, không cần file.
+// Tiếng thu thật nằm ở sfx/; còn lại tổng hợp bằng WebAudio, cũng là tiếng dự phòng khi file chưa tải xong.
 let ctx = null, out = null;
 export let enabled = localStorage.getItem('sound') !== 'off';
 export function toggle() {
@@ -16,7 +16,7 @@ function attach(c) {
   limit.threshold.value = -8; limit.ratio.value = 12;
   out.connect(limit).connect(ctx.destination);
 }
-addEventListener('pointerdown', () => { if (!ctx) attach(new AudioContext()); ctx.resume(); }, { capture: true });
+addEventListener('pointerdown', () => { if (!ctx) { attach(new AudioContext()); loadFiles(); } ctx.resume(); }, { capture: true });
 
 /** Tiếng xì, vỗ, gõ: nhiễu trắng qua bộ lọc. */
 function noise(dur, freq, gain, at = 0, q = .8) {
@@ -61,6 +61,43 @@ function slide(points, { at = 0, gain = .15, type = 'sawtooth', wobble, formant,
   o.start(t); o.stop(t + dur);
 }
 
+// tên tiếng -> [file, âm lượng, chỉ phát mấy giây đầu]; nhiều file thì chọn ngẫu nhiên
+const FILES = {
+  trombone: [['sad-trombone-175409', .5]],
+  laugh: [['crowd-laugh-324894', .5], ['dad-joke-groan-laugh-333403', .6]],
+  rimshot: [['ba-dum-tss-and-crickets-431813', .5]],
+  boing: [['boing-540790', .85]],
+  bonk: [['bonk-573047', .9]],
+  fall: [['cartoon-fall-395443', .8]],
+  crickets: [['awkward-cricket-chirp-400663', .65]],
+  cheer: [['small-crowd-yay-and-applause-139972', .6, 4]],
+};
+const buffers = new Map(); // file -> AudioBuffer
+let loading = null;
+const loadFiles = () => loading ??= Promise.all(Object.values(FILES).flat().map(async ([file]) => {
+  try {
+    const r = await fetch(`/sfx/${file}.mp3`);
+    if (r.ok) buffers.set(file, await ctx.decodeAudioData(await r.arrayBuffer()));
+  } catch { /* đã có tiếng dự phòng */ }
+}));
+function sample([file, gain, max = Infinity]) {
+  const src = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime;
+  src.buffer = buffers.get(file);
+  g.gain.value = gain;
+  src.connect(g).connect(out);
+  src.start(t);
+  if (src.buffer.duration > max) { // nhỏ dần rồi tắt
+    g.gain.setValueAtTime(gain, t + max - 1);
+    g.gain.linearRampToValueAtTime(0, t + max);
+    src.stop(t + max);
+  }
+}
+function voice(name) {
+  const ready = (FILES[name] || []).filter(([file]) => buffers.has(file));
+  if (ready.length) sample(ready[Math.floor(Math.random() * ready.length)]);
+  else SOUNDS[name]?.();
+}
+
 const some = (a, b) => a + Math.random() * (b - a);
 const SOUNDS = {
   deal: () => noise(.09, 2600, .35),
@@ -94,7 +131,7 @@ const SOUNDS = {
   }),
   /** Chặt heo: cái bốp rồi heo kêu eng éc. */
   chop: () => {
-    SOUNDS.bonk();
+    voice('bonk');
     slide([[0, 480], [.15, 1050], [.5, 900], [.9, 420]], { at: .2, gain: .4, wobble: [27, 90], formant: [1100, 2400] });
   },
   /** Cười há há há. */
@@ -128,14 +165,15 @@ const lastAt = {};
 export function play(name) {
   if (!enabled || !ctx || ctx.state !== 'running' || ctx.currentTime - (lastAt[name] ?? -1) < .04) return;
   lastAt[name] = ctx.currentTime;
-  SOUNDS[name]?.();
+  voice(name);
 }
 
 /** Để kiểm tra: dựng một tiếng ra mảng mẫu, không phát loa. */
 export async function render(name, seconds = 3) {
   const old = [ctx, out], c = new OfflineAudioContext(1, 44100 * seconds, 44100);
   attach(c); out.gain.value = 1;
-  SOUNDS[name]();
+  await loadFiles();
+  voice(name);
   [ctx, out] = old;
   return (await c.startRendering()).getChannelData(0);
 }
