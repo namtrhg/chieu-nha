@@ -4,9 +4,10 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createGame } from '../server.js';
 import { Room, DEFAULT_TIMES } from '../room.js';
+import { WALK_FAR, WALK_NEAR } from '../shared/fun.js';
 import { TienLen, tlSort } from '../shared/tienlen.js';
 
-const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10], botFun: [5, 20], toss: 120, gang: 1000, gangRest: 60000, emote: 120, undo: 60, rebet: 200, check: 50 };
+const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10], botFun: [5, 20], toss: 120, gang: 1000, gangRest: 60000, emote: 120, jump: 200, undo: 60, rebet: 200, check: 50 };
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 async function client(url, join) {
@@ -472,6 +473,37 @@ test('động tác: cả bàn thấy, tên lạ và bấm dồn dập bị bỏ 
   assert.deepEqual(seen(b), [[a.state.me, 'mua'], [a.state.me, 'khoc']]);
 });
 
+test('đi dạo: chỉ người không vào ván, cả bàn thấy, ván mới thì về ghế, không lộ bài', async (t) => {
+  const { g, url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'A' });
+  await a.until((c) => c.code);
+  const [b, c] = await Promise.all(['B', 'C'].map((name) => client(url, { t: 'join', mode: 'code', code: a.code, name })));
+  await a.until((x) => x.state.players.length === 3);
+  await c.until((x) => x.state?.players.length === 3);
+  const id = c.state.me, walks = (x) => x.log.filter((m) => m.t === 'walk').map((m) => [m.id, m.to]);
+  const jumps = (x) => x.log.filter((m) => m.t === 'jump').length, at = (x) => x.state.players.find((p) => p.id === id).walk;
+  c.send({ t: 'jump' }); // đang ngồi thì không nhảy
+  c.send({ t: 'walk', at: .25, r: 6 });
+  c.send({ t: 'jump' }); c.send({ t: 'jump' }); // bấm liên tục chỉ tính một
+  await a.until((x) => jumps(x) === 1);
+  assert.deepEqual(walks(a), [[id, [.25, 6]]]);
+  g.rooms.get(a.code).bankerId = a.state.me;
+  a.send({ t: 'start' });
+  await c.until((x) => x.state.phase === 'betting');
+  assert.equal(at(c), null); // vào ván là về ghế
+  c.send({ t: 'walk', at: .5, r: 7 }); // đang trong ván thì không được đi
+  c.send({ t: 'jump' });
+  c.send({ t: 'skip' });
+  b.send({ t: 'bet', amount: 10000 });
+  await c.until((x) => x.state.phase === 'peek');
+  for (const [v, r] of [['0.3', 6], [null, 6], [.4, null], [.4, 'xa'], [.4], [1.75, 0], [-.1, 1e9], [.9, 1e6]]) c.send({ t: 'walk', at: v, r });
+  await a.until((x) => walks(x).length === 3);
+  assert.deepEqual(walks(a).slice(1), [[id, [.75, WALK_NEAR]], [id, [.9, WALK_FAR]]]); // ngoài phòng hay trên bàn thì kéo về, gửi trùng thì thôi
+  assert.deepEqual([walks(c), jumps(c), jumps(a)], [[], 0, 1]);
+  assert.deepEqual(g.rooms.get(a.code).viewFor(g.rooms.get(a.code).players[0]).players.find((p) => p.id === id).walk, [.9, WALK_FAR]); // người vào sau cũng thấy
+  assert.ok(c.state.players.every((p) => p.hands.every((h) => h.shown || h.cards === null)));
+});
+
 test('người thua đậm nhất bị phạt tới hết ván sau, sổ vẫn cân', async (t) => {
   const { url } = await setup(t);
   const a = await client(url, { t: 'join', mode: 'create', name: 'A' });
@@ -545,7 +577,7 @@ test('tin sai kiểu không làm sập máy chủ, trang dò được đường 
   a.send({ t: 'join', mode: 'create', name: bad, game: bad });
   await a.until((c) => c.state);
   assert.match(a.state.players[0].name, /^Khách /);
-  for (const m of [{ t: 'setGame', game: bad }, { t: 'chat', text: bad }, { t: 'throw', id: bad, item: bad }, { t: 'emote', kind: bad }, { t: 'setStake', amount: bad }]) a.send(m);
+  for (const m of [{ t: 'setGame', game: bad }, { t: 'chat', text: bad }, { t: 'throw', id: bad, item: bad }, { t: 'emote', kind: bad }, { t: 'walk', at: bad, r: bad }, { t: 'walk', at: .1, r: bad }, { t: 'walk' }, { t: 'jump', id: bad }, { t: 'setStake', amount: bad }]) a.send(m);
   a.send({ t: 'chat', text: 'còn sống' });
   await a.until((c) => c.log.some((m) => m.t === 'chat' && m.text === 'còn sống'));
 });

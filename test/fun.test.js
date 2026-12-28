@@ -39,7 +39,7 @@ test('kết quả ván: tiếng theo ăn thua của mình', () => {
 test('tiếng nào được gọi cũng có trong sound.js', async () => {
   const code = await readFile(new URL('../public/sound.js', import.meta.url), 'utf8');
   const have = new Set([...code.matchAll(/^ {2}(\w+): \(\) =>/gm)].map((m) => m[1]));
-  const used = ['fart', 'cheer', 'oink', 'squeak', 'whistle', 'boing', 'crickets', 'laugh', 'win', 'rimshot', 'trombone', 'fall', 'chop', 'turn', 'chip', 'flip', 'deal', ...Object.values(EMOTES).map((e) => e.fx), 'slam', 'splat', ...QUICK.map((q) => q.fx).filter(Boolean)];
+  const used = ['fart', 'cheer', 'oink', 'squeak', 'whistle', 'boing', 'crickets', 'laugh', 'win', 'rimshot', 'trombone', 'fall', 'chop', 'turn', 'chip', 'flip', 'deal', ...Object.values(EMOTES).map((e) => e.fx), 'slam', 'splat', 'getout', 'fahh', ...QUICK.map((q) => q.fx).filter(Boolean)];
   for (const name of used) assert.ok(have.has(name), name);
   assert.equal(chatSound('Bủm!'), 'fart');
   assert.equal(chatSound('xin chào'), undefined);
@@ -47,9 +47,9 @@ test('tiếng nào được gọi cũng có trong sound.js', async () => {
 
 test('file tiếng: đủ mặt, không thừa', async () => {
   const code = await readFile(new URL('../public/sound.js', import.meta.url), 'utf8');
-  const used = [...code.matchAll(/\['([\w-]+-\d+)'/g)].map((m) => `${m[1]}.mp3`).sort();
+  const used = [...code.slice(code.indexOf('const FILES'), code.indexOf('const buffers')).matchAll(/\['([\w-]+)'/g)].map((m) => `${m[1]}.mp3`).sort();
   const have = (await readdir(new URL('../public/sfx/', import.meta.url))).filter((f) => f.endsWith('.mp3')).sort();
-  assert.equal(used.length, 9);
+  assert.equal(used.length, 15);
   assert.deepEqual(used, have);
 });
 

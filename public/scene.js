@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GAMES, NOTES } from '/shared/rules.js';
-import { kindly } from '/shared/fun.js';
+import { WALK_FAR, WALK_NEAR, kindly } from '/shared/fun.js';
 import { dealSize } from '/shared/tienlen.js';
 import { faceTexture, backTexture, drumTexture, floorTexture, glowTexture, noteTexture } from './textures.js';
 import { makeAvatar } from './avatars.js';
@@ -90,6 +90,7 @@ const lanterns = [];
     if (i < 2) g.add(new THREE.PointLight(0xff7a3a, 26, 16, 1.8));
     g.position.set(x, y, z);
     g.scale.setScalar(s);
+    g.userData.size = s;
     scene.add(g);
     lanterns.push(g);
   });
@@ -241,7 +242,7 @@ let meId = null;
 let clock = 0;
 let mode = 'lobby';
 let lobbyCards = [];
-const hooks = { onPeel() {}, onTap() {}, onPoke() {}, onHit() {}, onPunish() {}, sound() {} };
+const hooks = { onPeel() {}, onTap() {}, onPoke() {}, onHit() {}, onPunish() {}, sound() {}, onInspect() {} };
 
 const marker = add(new THREE.CylinderGeometry(.2, .2, .06, 40), new THREE.MeshStandardMaterial({ color: 0xe6ae45, metalness: .9, roughness: .25 }), 0, .03, 0);
 marker.visible = false;
@@ -255,11 +256,111 @@ function layoutAngles(players) {
   const n = players.length;
   const start = n < 3 ? Math.PI : Math.max((52 * Math.PI) / 180, (Math.PI * 2) / n);
   const out = new Map();
+  ring = []; // ghế theo vòng bàn, bắt đầu từ mình
   for (let k = 0; k < n; k++) {
     const p = players[(i0 + k) % n];
     out.set(p.id, k === 0 ? 0 : n < 3 ? Math.PI : start + ((Math.PI * 2 - 2 * start) * (k - 1)) / (n - 2));
+    ring.push(p.id);
   }
   return out;
+}
+
+// ---------- đi dạo ----------
+// Mỗi máy xếp ghế một kiểu (mình luôn ngồi gần nhất), nên chỗ đứng gửi đi tính bằng phần vòng ghế kể từ ghế mình,
+// kèm khoảng cách tới tâm bàn. NEAR: sát lưng người ngồi; ai cũng chỉ đi được từ đó ra tới FAR.
+const TURN = Math.PI * 2, SEAT_R = 4.35, NEAR = WALK_NEAR, FAR = WALK_FAR, PACE = 4.4, HANG = .62;
+let ring = [];
+let ringAngles = [];
+let roam = null; // mình đang đi dạo: { x, z, vx, vz, right, ahead: cần gạt, yaw, tilt, at: người đang soi, turn }
+let yaw = 0;     // góc nhìn quanh bàn, 0 là từ ghế mình
+const wrap = (a) => a - Math.round(a / TURN) * TURN; // về khoảng -π tới π
+function toAngle(id, at) {
+  const n = ring.length, u = (Math.max(0, ring.indexOf(id)) + at * n) % n, k = Math.floor(u);
+  const a = ringAngles[k], b = ringAngles[k + 1] ?? TURN;
+  return a + (b - a) * (u - k);
+}
+/** Chỗ mình đang đứng [phần vòng ghế, khoảng cách tới tâm bàn], để gửi cho cả bàn; null là đang ngồi. */
+export function roamSpot() {
+  if (!roam || !ring.length) return null;
+  const t = Math.atan2(roam.x, roam.z), a = t < 0 ? t + TURN : t;
+  let k = ringAngles.length - 1;
+  while (k > 0 && ringAngles[k] > a) k--;
+  const b = ringAngles[k + 1] ?? TURN;
+  return [((k + (a - ringAngles[k]) / (b - ringAngles[k])) / ring.length) % 1, Math.hypot(roam.x, roam.z)];
+}
+export const roaming = () => !!roam;
+export const inspecting = () => roam?.at ?? null;
+export function setRoam(on) {
+  if (on === !!roam) return;
+  const seat = seats.get(meId);
+  if (on) { // đứng dậy thì thấy được nhân vật của mình
+    roam = { x: 0, z: NEAR + .3, vx: 0, vz: 0, right: 0, ahead: 0, yaw: 0, tilt: .26, at: null, turn: 0 };
+    seat.avatar = makeAvatar(seat.look);
+    seat.avatar.punish(seat.punish);
+    seat.avatar.setTitle(seat.title);
+    seat.face = 0; seat.jumpAt = -9;
+    scene.add(seat.avatar.root);
+  } else {
+    roam = null;
+    yaw = wrap(yaw);
+    if (seat) { seat.avatar?.dispose(); seat.avatar = null; }
+  }
+  canvas.style.cursor = '';
+}
+/** Đi theo hướng đang nhìn: right -1 trái tới 1 phải, ahead -1 lùi tới 1 tiến. */
+export function steer(right, ahead) {
+  if (!roam) return;
+  const k = Math.max(1, Math.hypot(right, ahead));
+  roam.right = right / k; roam.ahead = ahead / k;
+  if (right || ahead) inspect(null);
+}
+/** Nhảy một cái; mình thì phải đang đi dạo. Trả về false khi chưa chạm đất. */
+export function jump(id = meId) {
+  const seat = seats.get(id);
+  if (!seat?.avatar || clock - seat.jumpAt < HANG) return false;
+  seat.jumpAt = clock;
+  return true;
+}
+/** Lại gần ngắm một người; null là lùi ra. */
+export function inspect(id) {
+  if (!roam || id === meId || (id && !seats.get(id)?.avatar)) return;
+  if (id === roam.at) return;
+  Object.assign(roam, { at: id, turn: 0 });
+  hooks.onInspect(id);
+}
+/** Người khác đứng dậy đi dạo hoặc về ghế; to: null hoặc [phần vòng ghế, khoảng cách]. */
+export function stroll(id, to) {
+  const seat = seats.get(id);
+  if (seat) seat.walk = to;
+}
+function stepRoam(dt) {
+  const s = Math.sin(roam.yaw), c = Math.cos(roam.yaw), k = 1 - Math.exp(-dt * 12);
+  roam.vx += ((c * roam.right - s * roam.ahead) * PACE - roam.vx) * k;
+  roam.vz += ((-s * roam.right - c * roam.ahead) * PACE - roam.vz) * k;
+  roam.x += roam.vx * dt; roam.z += roam.vz * dt;
+  const r = Math.hypot(roam.x, roam.z) || 1, fit = Math.max(NEAR, Math.min(FAR, r)) / r; // chạm bàn hay tường thì trượt dọc theo
+  roam.x *= fit; roam.z *= fit;
+  roam.yaw += roam.right * dt * .62; // đi ngang thì ống kính vòng theo, bàn luôn nằm trong khung
+}
+/** Đưa nhân vật tới chỗ mới; người khác thì bước dần, vòng quanh bàn chứ không đi xuyên. */
+function moveSeat(id, seat, dt) {
+  const x0 = Math.sin(seat.a) * seat.r, z0 = Math.cos(seat.a) * seat.r, up = seat.walk != null || id === meId;
+  let away = up;
+  if (id === meId) { seat.a = Math.atan2(roam.x, roam.z); seat.r = Math.hypot(roam.x, roam.z); } else {
+    const gap = wrap((up ? toAngle(id, seat.walk[0]) : seat.angle) - seat.a);
+    away = up || Math.abs(gap) > .06;
+    const r = up ? seat.walk[1] : away ? Math.max(NEAR, seat.r - dt * 2) : SEAT_R;
+    seat.r += Math.sign(r - seat.r) * Math.min(Math.abs(r - seat.r) * Math.min(1, dt * 8) + (up ? 0 : dt), PACE * 1.3 * dt, Math.abs(r - seat.r));
+    if (!up && seat.r <= SEAT_R + .05) seat.a = seat.angle;
+    else if (seat.r > NEAR - .3 || !away) seat.a += Math.sign(gap) * Math.min(Math.abs(gap) * Math.min(1, dt * 8), PACE * 1.3 * dt / seat.r);
+  }
+  const standing = up || seat.r > SEAT_R + .05;
+  const dx = Math.sin(seat.a) * seat.r - x0, dz = Math.cos(seat.a) * seat.r - z0, speed = dt ? Math.hypot(dx, dz) / dt : 0;
+  if (!standing) seat.face = seat.a;
+  else if (speed > .5) seat.face += wrap(Math.atan2(-dx, -dz) - seat.face) * (1 - Math.exp(-dt * 11));
+  const q = (clock - seat.jumpAt) / HANG, air = standing && q < 1 ? 4 * q * (1 - q) : 0;
+  seat.y = -.75 + air * 1.15;
+  seat.avatar.walk(standing, standing ? Math.min(1, speed / 3) : 0, air);
 }
 
 const countOf = (id, h = 0) => seats.get(id)?.counts[h] || 0;
@@ -270,16 +371,16 @@ function tableTarget(id, i, h = 0) {
     const n = countOf(id, h), doors = seat.counts.length, size = id === meId ? 1 : tight;
     const step = size * Math.min(doors > 1 ? .32 : .5, (doors > 1 ? .8 : 1.1) / Math.max(1, n - 1));
     const up = c.flipTo === 1;
-    const yaw = up || doors > 1 ? 0 : seat.angle; // bài ngửa quay về phía mình cho dễ đọc
+    const turn = up || doors > 1 ? yaw : seat.angle; // bài ngửa quay về phía mình cho dễ đọc
     c.tp.copy(polar(seat.angle, 2.42, .02 + i * .008));
     if (doors > 1) { // nhiều cửa: của mình dàn ngang, của người khác xếp tầng
       const k = h - (doors - 1) / 2;
       if (id === meId) c.tp.x += k * 1.4;
-      else { c.tp.z += k * .5 * size; c.tp.y += h * .045; }
+      else { c.tp.x += Math.sin(yaw) * k * .5 * size; c.tp.z += Math.cos(yaw) * k * .5 * size; c.tp.y += h * .045; }
     }
-    c.tp.x += Math.cos(yaw) * (i - (n - 1) / 2) * step;
-    c.tp.z -= Math.sin(yaw) * (i - (n - 1) / 2) * step;
-    c.tq.setFromAxisAngle(Y, yaw).multiply(FLAT);
+    c.tp.x += Math.cos(turn) * (i - (n - 1) / 2) * step;
+    c.tp.z -= Math.sin(turn) * (i - (n - 1) / 2) * step;
+    c.tq.setFromAxisAngle(Y, turn).multiply(FLAT);
     c.ts = size;
   };
 }
@@ -321,15 +422,15 @@ function backsTarget(id, i) {
   return (c) => {
     const seat = seats.get(id);
     if (!seat) return;
-    const n = countOf(id), up = c.flipTo === 1, yaw = up ? 0 : seat.angle;
+    const n = countOf(id), up = c.flipTo === 1, turn = up ? yaw : seat.angle;
     const perRow = up ? 7 : 13, row = Math.floor(i / perRow), inRow = Math.min(perRow, n - row * perRow);
     const gap = up ? .24 : .12, room = 4.84 * Math.sin(Math.PI / Math.max(2, seats.size)) * .94;
     const k = Math.min(1, room / (CW + (Math.min(perRow, n) - 1) * gap)); // bàn đông: thu nhỏ cho khỏi đè bài người bên cạnh
     const x = (i % perRow - (inRow - 1) / 2) * gap * k;
     c.tp.copy(polar(seat.angle, 2.42, .02 + i * .006));
-    c.tp.x += Math.cos(yaw) * x;
-    c.tp.z += -Math.sin(yaw) * x + row * .4 * k;
-    c.tq.setFromAxisAngle(Y, yaw).multiply(FLAT);
+    c.tp.x += Math.cos(turn) * x + Math.sin(yaw) * row * .4 * k;
+    c.tp.z += -Math.sin(turn) * x + Math.cos(yaw) * row * .4 * k;
+    c.tq.setFromAxisAngle(Y, turn).multiply(FLAT);
     c.ts = k;
   };
 }
@@ -339,7 +440,8 @@ function pileTarget(c) {
   const step = Math.min(w * .62, (3.7 - w) / Math.max(1, c.pn - 1));
   c.ts = s;
   c.tp.set((c.pi - (c.pn - 1) / 2) * step, (c.old ? .42 : .7) + c.pi * .012, (c.old ? -.95 : .1) + c.pi * .004);
-  c.tq.copy(TILT);
+  c.tp.applyAxisAngle(Y, yaw);
+  c.tq.setFromAxisAngle(Y, yaw).multiply(TILT);
 }
 function flatCard(key, p, index, wait) {
   const c = new Card(true);
@@ -415,6 +517,7 @@ export function setHooks(h) { Object.assign(hooks, h); }
 
 export function showLobby() {
   mode = 'lobby';
+  setRoam(false); yaw = 0;
   meId = null; game = null; pileKey = ''; focus = 0;
   roundKey = null; lastPhase = null; dealEnd = 0;
   for (const s of seats.values()) { s.avatar?.dispose(); s.stack.removeFromParent(); }
@@ -458,18 +561,23 @@ export function sync(s) {
   game = s.game;
   const tienlen = game === 'tienlen';
   const angles = layoutAngles(s.players);
+  ringAngles = ring.map((id) => angles.get(id));
   tight = Math.min(1, 8 / s.players.length);
 
   for (const [id, seat] of seats) if (!angles.has(id)) { seat.avatar?.dispose(); seat.stack.removeFromParent(); seats.delete(id); }
   for (const p of s.players) {
     let seat = seats.get(p.id);
     if (!seat) {
-      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look) };
+      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look), look: p.look, title: null, walk: null, r: SEAT_R, y: -.75, jumpAt: -9 };
+      seat.a = p.walk == null ? seat.angle : toAngle(p.id, p.walk[0]);
+      seat.face = seat.a;
+      if (p.walk != null) seat.r = p.walk[1];
       if (seat.avatar) scene.add(seat.avatar.root);
       scene.add(seat.stack);
       seats.set(p.id, seat);
     }
     seat.to = angles.get(p.id);
+    seat.walk = p.walk;
     if (seat.punish === undefined || s.phase !== 'result') punish(p.id, seat, p.punish); // vừa hết ván thì chờ lật bài, xem celebrate
     const bet = tienlen || s.phase === 'result' || s.phase === 'waiting' ? 0 : p.bet * p.doors;
     if (bet !== seat.bet) {
@@ -485,8 +593,10 @@ export function sync(s) {
     }
   }
 
+  if (roam?.at && !seats.has(roam.at)) inspect(null);
+
   const { rich, broke } = titles(s.players);
-  for (const [id, seat] of seats) seat.avatar?.setTitle(id === rich ? 'rich' : id === broke ? 'broke' : null);
+  for (const [id, seat] of seats) seat.avatar?.setTitle(seat.title = id === rich ? 'rich' : id === broke ? 'broke' : null);
 
   const holder = tienlen ? s.tl?.turn : s.bankerId; // đĩa vàng: nhà cái, hoặc người đến lượt
   marker.visible = seats.has(holder) && s.phase !== 'waiting';
@@ -567,16 +677,19 @@ export function celebrate(s) {
 }
 
 // ---------- chọc ghẹo ----------
-const panOf = (id) => Math.sin(seats.get(id)?.angle ?? 0) * .7;
+const panOf = (id) => (id === meId ? 0 : Math.sin((seats.get(id)?.a ?? yaw) - yaw) * .7);
+const isLens = (id) => id === meId && !roam; // đang ngồi thì mình là ống kính, không có nhân vật
 const headOf = (id, out) => {
-  if (id === meId) return camera.localToWorld(out.set(0, -.12, -1.3)); // trúng mình là bay thẳng vào màn hình
-  return out.copy(polar(seats.get(id).angle, 4.1, .8));
+  if (isLens(id)) return camera.localToWorld(out.set(0, -.12, -1.3)); // trúng mình là bay thẳng vào màn hình
+  const { a, r, y } = seats.get(id);
+  return out.copy(polar(a, r - .25, y + 1.55));
 };
 /** Ném đồ từ người này sang người kia. */
 export function toss(from, to, kind) {
   if (document.hidden || !seats.has(from) || !seats.has(to) || !HITS[kind]) return;
   const m = makeProp(kind);
-  const a = polar(seats.get(from).angle, from === meId ? 3.3 : 3.9, .6);
+  const by = seats.get(from);
+  const a = isLens(from) ? polar(0, 3.3, .6) : polar(by.a, by.r - .45, by.y + 1.35);
   m.position.copy(a);
   m.scale.setScalar(1.5);
   scene.add(m);
@@ -602,22 +715,22 @@ function updateTossed(dt) {
       if (f.t < 0) continue;
       if (!f.m.visible) { f.m.visible = true; hooks.sound('drop', panOf(f.to)); }
       f.m.position.copy(vA);
-      f.m.position.y += (1 - f.t * f.t) * (f.to === meId ? 2.5 : 6);
+      f.m.position.y += (1 - f.t * f.t) * (isLens(f.to) ? 2.5 : 6);
       f.m.rotation.set(f.t * f.spin, f.t * 2, 0);
-      f.m.scale.setScalar(f.to === meId ? 1.2 : 4.5);
+      f.m.scale.setScalar(isLens(f.to) ? 1.2 : 4.5);
       continue;
     }
     if (f.t < 1) {
       f.m.position.lerpVectors(f.a, vA, f.t);
       f.m.position.y += Math.sin(f.t * Math.PI) * 1.5;
       f.m.rotation.set(f.t * f.spin, f.t * 3, 0);
-      f.m.scale.setScalar(f.to === meId ? 1.5 - f.t * 1.1 : 1.5); // gần ống kính thì thu nhỏ cho khỏi che hết
+      f.m.scale.setScalar(isLens(f.to) ? 1.5 - f.t * 1.1 : 1.5); // gần ống kính thì thu nhỏ cho khỏi che hết
       continue;
     }
     f.m.removeFromParent();
     tossed.splice(i, 1);
     const h = HITS[f.kind], soft = kindly(f.kind);
-    if (f.to !== meId && !calm) bits.burst(vA, h.bits, f.giant ? 90 : 26, { spread: f.giant ? 3 : 1.7, up: f.giant ? 3.5 : 2 });
+    if (!isLens(f.to) && !calm) bits.burst(vA, h.bits, f.giant ? 90 : 26, { spread: f.giant ? 3 : 1.7, up: f.giant ? 3.5 : 2 });
     if (f.to === meId && !soft) shake(.6);
     seats.get(f.to).avatar?.hit(soft ? .25 : 1, h.stain);
     hooks.sound(h.sound, panOf(f.to));
@@ -659,6 +772,7 @@ export function thumbs(kinds, size = 112) {
 // ---------- nặn bài ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane();
 let drag = null;
+let pan = null; // đang vuốt để đi dạo
 function pointOnCard(e, c) {
   ndc.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
   ray.setFromCamera(ndc, camera);
@@ -697,7 +811,9 @@ function pickFlat(e) {
 function pickHead(e) {
   if (mode !== 'game') return null;
   let best = null, near = 1;
-  eachHead((id, x, y, low) => { // khoảng cách tới trục thân, tính theo cỡ nhân vật trên màn hình
+  eachHead((id, x, y, low) => {
+    if (id === meId) return;
+    // khoảng cách tới trục thân, tính theo cỡ nhân vật trên màn hình
     const d = Math.hypot(e.clientX - x, e.clientY - Math.min(low, Math.max(y, e.clientY))) / Math.max(34, (low - y) * .42);
     if (d < near) { near = d; best = id; }
   });
@@ -707,12 +823,28 @@ canvas.addEventListener('pointerdown', (e) => {
   const flat = pickFlat(e);
   if (flat) return hooks.onTap(flat.card);
   const hit = pick(e);
+  if (roam) { // chạm là soi, kéo là đi: phân biệt lúc nhấc tay
+    if (!pan) { pan = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }; canvas.setPointerCapture(e.pointerId); }
+    return;
+  }
   if (!hit && !drag) { const id = pickHead(e); if (id) hooks.onPoke(id); }
   if (!hit || drag) return;
   drag = { ...hit, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (pan) {
+    if (e.pointerId !== pan.id || !roam) return;
+    const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+    if (!pan.moved && Math.hypot(dx, dy) < 8) return;
+    Object.assign(pan, { x: e.clientX, y: e.clientY, moved: true });
+    canvas.style.cursor = 'grabbing';
+    const by = dx / Math.min(innerWidth, 700) * 2.6;
+    if (roam.at) roam.turn = Math.max(-1.3, Math.min(1.3, roam.turn - by));
+    else roam.yaw -= by;
+    roam.tilt = Math.max(0, Math.min(1, roam.tilt + dy / innerHeight * 1.6));
+    return;
+  }
   if (!drag) { canvas.style.cursor = pick(e) ? 'grab' : pickFlat(e) || pickHead(e) ? 'pointer' : ''; return; }
   if (e.pointerId !== drag.id) return;
   const { c } = drag;
@@ -733,6 +865,13 @@ canvas.addEventListener('pointermove', (e) => {
   c.curlDrawn = -1;
 });
 function release(e) {
+  if (pan && e.pointerId === pan.id) {
+    const tap = !pan.moved && e.type === 'pointerup';
+    pan = null;
+    canvas.style.cursor = '';
+    if (tap && roam) inspect(pickHead(e));
+    return;
+  }
   if (!drag || e.pointerId !== drag.id) return;
   const { c, moved } = drag;
   drag = null;
@@ -764,6 +903,7 @@ export function eachHead(fn) {
     if (!seat.avatar) continue;
     vA.copy(seat.avatar.root.position);
     vA.y += .3;
+    if (vB.copy(vA).applyMatrix4(camera.matrixWorldInverse).z > -1.2) continue; // sau lưng hoặc sát ống kính
     const low = (.5 - vB.copy(vA).project(camera).y * .5) * innerHeight;
     vA.y += seat.avatar.top * seat.avatar.root.scale.y - .3;
     vA.project(camera);
@@ -793,11 +933,24 @@ export function start(onFrame) {
     } else {
       const far = Math.min(2.6, Math.max(1, (wide ? 1.52 : 1.16) / camera.aspect));
       const above = wide ? 0 : (1 - tight) * 3; // màn dọc đông người: nhìn từ cao hơn cho hai bên giãn ra
+      // về ghế thì đi vòng theo chiều gần hơn, không bay ngang qua bàn
+      if (roam) { stepRoam(dt); yaw = roam.yaw; } else yaw = Math.abs(yaw) < .001 ? 0 : yaw - Math.sign(yaw) * Math.min(Math.abs(yaw) * (1 - Math.exp(-dt * 7)), dt * 4);
+      const who = roam?.at && seats.get(roam.at);
       camTo.set(mouse.x * .7, (6.7 + above * 1.9) * far + mouse.y * -.4, (8 - above * 2.3) * far);
       scene.fog.near = 10 * far + 6; scene.fog.far = 10 * far + 32;
       lookTo.set(0, wide ? .55 : -.6, wide ? .1 : 1);
+      if (who) { // đứng phía trong bàn nhìn thẳng vào mặt người được soi
+        const a = who.face + roam.turn, d = wide ? 3.7 : 4.9;
+        lookTo.copy(polar(who.a, who.r, wide ? .25 : -.15));
+        camTo.copy(lookTo).add(polar(a, -d, .5 + roam.tilt * 2.4));
+      } else if (roam) { // theo sau lưng nhân vật của mình
+        const d = wide ? 7.8 : 10.5, up = .16 + roam.tilt * .95;
+        lookTo.set(roam.x, .3, roam.z).add(polar(yaw, wide ? -2 : -1.2));
+        camTo.copy(lookTo).add(polar(yaw, Math.cos(up) * d, Math.sin(up) * d));
+      }
+      if (yaw && !roam) { camTo.applyAxisAngle(Y, yaw); lookTo.applyAxisAngle(Y, yaw); }
     }
-    const k = 1 - Math.exp(-dt * 3);
+    const k = 1 - Math.exp(-dt * (roam && !roam.at ? 7 : 3));
     camera.position.lerp(camTo, k);
     look.lerp(lookTo, k);
     camera.lookAt(look);
@@ -812,8 +965,10 @@ export function start(onFrame) {
       seat.stack.scale.setScalar(tight);
       seat.stack.position.copy(polar(seat.angle, seat.counts.length > 1 ? 1.15 : 1.55));
       if (seat.avatar) {
-        seat.avatar.root.position.copy(polar(seat.angle, 4.35, -.75));
-        seat.avatar.root.rotation.y = seat.angle;
+        moveSeat(id, seat, dt);
+        seat.avatar.root.position.copy(polar(seat.a, seat.r, seat.y));
+        seat.avatar.root.rotation.y = seat.face;
+        if (id === meId) seat.avatar.root.visible = !roam.at; // đang soi thì đừng đứng chắn
         seat.avatar.root.scale.setScalar(.5 + tight / 2);
         seat.avatar.update(clock);
       }
@@ -836,7 +991,13 @@ export function start(onFrame) {
       f.m.visible = f.t > 0;
       if (f.t > 0) { f.m.position.lerpVectors(f.a, f.b, f.t); f.m.position.y += Math.sin(f.t * Math.PI) * .9; f.m.rotation.set(Math.sin(f.t * Math.PI) * .9, f.t * 5, 0); }
     }
-    if (!calm) lanterns.forEach((l, i) => { l.rotation.z = Math.sin(clock * .8 + i) * .05; });
+    const near = mode === 'game' && (roam || yaw) ? Math.hypot(camera.position.x, camera.position.z) : 0;
+    lanterns.forEach((l, i) => {
+      if (!calm) l.rotation.z = Math.sin(clock * .8 + i) * .05;
+      // đi dạo ngang qua đèn lồng thì đèn thu lại cho khỏi che bàn
+      const inWay = near && (l.position.x * camera.position.x + l.position.z * camera.position.z) / near > 2;
+      l.scale.setScalar(l.scale.x + ((inWay ? .001 : l.userData.size) - l.scale.x) * (1 - Math.exp(-dt * 6)));
+    });
     petalData.forEach((p, i) => {
       p.y -= p.v * dt;
       if (p.y < -1.5) p.y = 9;

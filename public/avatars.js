@@ -152,11 +152,21 @@ export function makeAvatar(look) {
   head.add(stain, crown, cloud);
   head.position.y = 1.42;
   body.add(head);
-  root.add(body, mesh(new THREE.CylinderGeometry(.5, .42, .5, 24), mat(0x5d2e18), 0, -.3, 0));
+  const stool = mesh(new THREE.CylinderGeometry(.5, .42, .5, 24), mat(0x5d2e18), 0, -.3, 0);
+  const legs = [-1, 1].map((s) => { // chỉ hiện lúc rời ghế đi dạo
+    const leg = new THREE.Group(), shoe = mesh(new THREE.SphereGeometry(.15, 14, 10), dark, 0, -.62, -.07);
+    shoe.scale.set(.85, .6, 1.35);
+    leg.position.set(s * .2, .12, 0);
+    leg.add(mesh(new THREE.CapsuleGeometry(.13, .42, 4, 12), mat(0x2b3440), 0, -.3, 0), shoe);
+    leg.visible = false;
+    root.add(leg);
+    return leg;
+  });
+  root.add(body, stool);
   root.scale.setScalar(1.05);
 
   const phase = look * 1.7;
-  let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9, crushAt = -9, act = null, actAt = 0;
+  let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9, crushAt = -9, act = null, actAt = 0, pace = 0, step = 0, leap = 0;
   return {
     root,
     top: 2.3, // chỗ đặt nhãn tên
@@ -179,14 +189,24 @@ export function makeAvatar(look) {
       hitAt = now; hitPower = power;
       if (stainColor != null) { goo.color.set(stainColor); stainUntil = now + 4; }
     },
+    /** Đứng dậy khỏi ghế; speed 0 là đứng yên, 1 là đang bước; air 0 tới 1 là độ cao khi nhảy. */
+    walk(up, speed, air) {
+      stool.visible = !up;
+      for (const l of legs) l.visible = up;
+      pace = up && !air ? speed : 0;
+      leap = air;
+    },
     toss() { throwAt = now; },
     talk(laugh) { talkUntil = now + 1.6; if (laugh) laughUntil = now + 2; },
     react(v, now) { mood = v; moodUntil = now + 5; },
     update(t) {
+      step += (t - now) * 11 * pace;
       now = t;
       const m = t < moodUntil ? mood : 0;
       body.position.y = m > 0 ? Math.abs(Math.sin(t * 7)) * .3 : 0;
       if (t < laughUntil) body.position.y = Math.abs(Math.sin(t * 16)) * .09;
+      if (pace > .05) body.position.y += Math.abs(Math.sin(step)) * .1 * pace;
+      legs.forEach((l, i) => { l.rotation.x = Math.sin(step + i * Math.PI) * .7 * pace + (i ? -.7 : .5) * leap; });
       const h = t - hitAt, sway = h < 1.2 ? Math.sin(h * 13) * Math.exp(-h * 3.5) * hitPower : 0;
       const w = t - throwAt, lean = w < .5 ? Math.sin(w / .5 * Math.PI) : 0;
       body.rotation.set(sway * .55 - lean * .35, lean * .5, sway * .2);
@@ -218,8 +238,9 @@ export function makeAvatar(look) {
       } else if (act === 'leu') {
         L0 = R0 = 1.75; wide = .5 + Math.sin(e * 18) * .15; tilt = Math.sin(e * 6) * .25;
       }
-      arms[0].rotation.set(L0 * on, 0, wide * on); // thêm z âm: chụm tay vào, dương: dang ra
-      arms[1].rotation.set(R0 * on, 0, -wide * on);
+      const swing = Math.sin(step) * .5 * pace;
+      arms[0].rotation.set(L0 * on + swing + leap * 1.3, 0, wide * on + leap * .35); // thêm z âm: chụm tay vào, dương: dang ra
+      arms[1].rotation.set(R0 * on - swing + leap * 1.3, 0, -wide * on - leap * .35);
       const jaw = t < talkUntil ? 1 + Math.abs(Math.sin(t * 15)) * 1.6 : 1;
       smile.scale.y = jaw;
       stain.visible = t < stainUntil;

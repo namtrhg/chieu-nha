@@ -8,6 +8,7 @@ const pick = (list, rnd) => list[Math.floor(rnd() * list.length)];
 export const QUICK = [
   { text: 'Há há há!', fx: 'laugh' }, { text: 'Bủm!', fx: 'fart' }, { text: 'Te tò te…', fx: 'trombone' }, { text: 'Ụt ịt!', fx: 'oink' },
   { text: 'Cốc đầu nè!', fx: 'bonk' }, { text: 'Ba đùm chát!', fx: 'rimshot' }, { text: 'Hay lắm!', fx: 'cheer' }, { text: 'Im re vậy?', fx: 'crickets' },
+  { text: 'Get out!', fx: 'getout' }, { text: 'Phaaaa!', fx: 'fahh' }, { text: 'Gay!', fx: 'gay' },
   { text: 'Đập bàn!', fx: 'slam' }, { text: 'Dzô dzô!', fx: 'clink' },
   { text: 'Nặn đi!' }, { text: 'Đen thôi, đỏ quên đi' }, { text: 'Nhanh lên nào' }, { text: 'Nhà cái run chưa?' },
 ];
@@ -49,7 +50,7 @@ export function resultSound(s, rnd = Math.random) {
   const big = Math.abs(m.delta) >= 3 * (m.bet || Math.min(...bets));
   if (m.delta > 0) return big ? 'cheer' : pick(['win', 'win', 'rimshot'], rnd);
   if (/thối/.test(m.hands[0].label)) return 'oink';
-  return big ? 'laugh' : pick(['trombone', 'trombone', 'fall', 'boing'], rnd);
+  return big ? 'laugh' : pick(['trombone', 'fahh', 'fall', 'boing'], rnd);
 }
 
 // ---------- ném đồ, máy chọc ghẹo, MC ----------
@@ -123,3 +124,6 @@ export function quip(delta, bet, rnd = Math.random) {
   if (delta > 0) return pick(big ? ['Húp trọn ổ!', 'Trúng mánh rồi!'] : ['Ngon ơ!', 'Có tiền ăn sáng', 'Lộc lá!'], rnd);
   return pick(big ? ['Cháy túi!', 'Bay cái xe rồi!'] : ['Xui thôi, làm lại', 'Mất tô phở', 'Của đi thay người'], rnd);
 }
+
+/** Người đi dạo đứng cách tâm bàn trong khoảng này: ngoài lưng người ngồi, trong tường phòng. */
+export const WALK_NEAR = 5.5, WALK_FAR = 13;

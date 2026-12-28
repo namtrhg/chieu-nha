@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { GAMES, NOTES, STAKES, validBet, nextBanker, canCheck, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS, MAX_PLAYERS } from './shared/rules.js';
 import { TienLen, dealSize, suggest } from './shared/tienlen.js';
-import { EMOTES, GANG, THROWS, REVENGE, botLine, kindly, mcLine, punished, smelly } from './shared/fun.js';
+import { EMOTES, GANG, THROWS, REVENGE, WALK_FAR, WALK_NEAR, botLine, kindly, mcLine, punished, smelly } from './shared/fun.js';
 
 const HISTORY = 200;
 // Tên máy kèm ngoại hình tương ứng trong public/avatars.js
@@ -19,6 +19,7 @@ export const DEFAULT_TIMES = {
   rebet: 10000, // đổi cược sát giờ: lần đầu được ít nhất chừng này để đặt lại
   toss: 800, // mỗi người ném cách nhau ít nhất chừng này
   gang: 5000, gangRest: 8000, // ném hội đồng: đủ người trong chừng này thì tính; một người nghỉ chừng này mới bị lần nữa
+  jump: 400,   // hai lần nhảy cách nhau ít nhất chừng này
   emote: 2500, // mỗi người làm động tác cách nhau ít nhất chừng này
 };
 const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', result: 'result' };
@@ -56,7 +57,7 @@ export class Room {
     if (used.has(look)) look = [...Array(MAX_PLAYERS).keys()].find((i) => !used.has(i));
     const p = {
       id: randomUUID().slice(0, 8), token: randomUUID(), name, ws, bot, look,
-      left: false, graceTimer: null, sat: 0, place: 9, tossed: 0, pelted: [], ganged: 0, emoted: 0, punish: null, ...this.blank(),
+      left: false, graceTimer: null, sat: 0, place: 9, tossed: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, punish: null, walk: null, ...this.blank(),
     };
     this.players.push(p);
     this.broadcast();
@@ -106,6 +107,7 @@ export class Room {
     // Đã chia bài thì giữ bài lại để tính tiền cho công bằng, hết ván mới xoá.
     if (!(p.inRound && (DEALT.includes(this.phase) || this.phase === 'result'))) this.players = this.players.filter((q) => q !== p);
     if (!this.players.some((q) => !q.bot && !q.left)) return this.destroy();
+    this.notice(`${p.name} rời bàn`, 'getout');
 
     if (this.phase === 'peek' && p.inRound) p.hands[0].shown = true;
     else if (this.phase === 'play' && p.inRound && p.id !== this.bankerId) this.autoPlay(p);
@@ -190,7 +192,7 @@ export class Room {
 
     this.round++;
     if (this.rules.seats) ready = this.pickSeats(ready);
-    for (const p of ready) { p.inRound = true; p.sat = this.round; }
+    for (const p of ready) { p.inRound = true; p.sat = this.round; p.walk = null; } // ván mới thì ai cũng về ghế
     if (this.rules.role && !ready.some((p) => p.id === this.bankerId)) this.bankerId = ready[randomInt(ready.length)].id;
 
     this.setPhase('betting', () => this.deal());
@@ -574,6 +576,26 @@ export class Room {
     for (const x of this.players) this.send(x, { t: 'emote', id: p.id, kind });
   }
 
+  /**
+   * Người không vào ván đi quanh phòng. Mỗi máy xếp ghế một kiểu nên chỗ đứng là [at, r]:
+   * phần vòng bàn tính từ ghế của mình (0 tới 1) và khoảng cách tới tâm bàn. at = null là về ghế.
+   */
+  walk(p, at, r) {
+    let to = null;
+    if (at !== null) {
+      if (p.inRound || !Number.isFinite(at) || !Number.isFinite(r)) return;
+      to = [Math.round((at - Math.floor(at)) * 1e4) / 1e4 % 1, Math.round(Math.max(WALK_NEAR, Math.min(WALK_FAR, r)) * 100) / 100];
+    }
+    if (String(p.walk) === String(to)) return;
+    p.walk = to;
+    for (const x of this.players) if (x !== p) this.send(x, { t: 'walk', id: p.id, to });
+  }
+  jump(p) {
+    if (!p.walk || Date.now() - p.jumped < this.times.jump) return;
+    p.jumped = Date.now();
+    for (const x of this.players) if (x !== p) this.send(x, { t: 'jump', id: p.id });
+  }
+
   /** Chuyện vui của máy, chạy riêng để qua ván mới cũng không bị huỷ. */
   forFun(bot, fn) {
     const [min, max] = this.times.botFun;
@@ -621,7 +643,7 @@ export class Room {
       hostId: this.host?.id, me: me.id,
       players: this.players.map((p) => ({
         id: p.id, name: p.name, bot: p.bot, look: p.look, bet: p.bet, doors: p.doors, net: this.book.get(p.id)?.net ?? 0, streak: this.book.get(p.id)?.streak ?? 0,
-        inRound: p.inRound, delta: p.delta, left: p.left, punish: p.punish, online: p.bot || !!p.ws,
+        inRound: p.inRound, delta: p.delta, left: p.left, punish: p.punish, walk: p.walk, online: p.bot || !!p.ws,
         hands: (p.hands || []).map((h) => ({
           shown: h.shown, done: h.done, checked: h.checked, against: h.against, delta: h.delta, count: h.cards.length,
           cards: h.shown || p === me ? h.cards : null,

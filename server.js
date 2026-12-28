@@ -201,6 +201,8 @@ export function createGame({ times = {} } = {}) {
           return text && room.chat(player, text);
         }
         case 'emote': return room.emote(player, m.kind);
+        case 'walk': return room.walk(player, m.at, m.r);
+        case 'jump': return room.jump(player);
         case 'throw': return room.toss(player, m.id, m.item);
         case 'leave': {
           const r = room, p = player;

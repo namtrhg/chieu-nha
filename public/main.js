@@ -101,6 +101,8 @@ function receive(m) {
   else if (m.t === 'throw') view.toss(m.from, m.to, m.item);
   else if (m.t === 'gang') view.gang(m.to, m.item);
   else if (m.t === 'emote') onEmote(m);
+  else if (m.t === 'walk') onWalk(m);
+  else if (m.t === 'jump') view.jump(m.id);
   else if (m.t === 'error') {
     if (m.gone) { session = null; toLobby(state ? m.text : ''); }
     else { lobbyError(m.text); const s = ws; ws = null; s?.close(); }
@@ -117,6 +119,7 @@ function toLobby(error = '') {
   $('chat').hidden = true;
   closeToss();
   $('chatLog').replaceChildren();
+  roamSent = null;
   $('labels').replaceChildren(); tags.clear();
   $('banner').className = '';
   document.body.classList.add('in-lobby');
@@ -212,6 +215,8 @@ function onState(s) {
   moveSounds(prev, s).forEach((name) => sound.play(name));
   view.setSelected(selected);
   view.sync(s);
+  if (!canRoam()) view.setRoam(false); // vào ván mới: về ghế
+  if (!prev) roamSent = me().walk; // tải lại trang giữa lúc đi dạo thì báo là đã về ghế
   hearHands();
   nextDoor();
   document.documentElement.style.setProperty('--late', `${(view.dealLeft() + (s.phase === 'result' ? 1 : .5)).toFixed(2)}s`);
@@ -288,8 +293,10 @@ function act(msg) {
 
 function statusText() {
   const s = state, m = me(), boss = s.bankerId === s.me, banker = nameOf(s.bankerId);
+  if (s.phase === 'waiting' && view.roaming()) return matchMedia('(hover: hover) and (pointer: fine)').matches ? 'W A S D để đi, Space để nhảy, bấm một người để soi' : 'Chạm một người để soi gần';
   if (s.phase === 'waiting') return s.players.length < 2 ? 'Rủ thêm bạn hoặc thêm máy để chơi' : `${GAMES[s.game].name}: đủ người rồi, bắt đầu thôi`;
   if (s.phase === 'result') return s.nextGame !== s.game ? `Ván sau chơi ${GAMES[s.nextGame].name}` : 'Ván mới sắp bắt đầu';
+  if (!m.inRound && view.roaming()) return 'Ván mới sẽ tự về ghế';
   if (!m.inRound) return 'Bạn nghỉ ván này, chờ ván sau';
   if (s.phase === 'turn') {
     if (s.tl.turn === s.me) return 'Đến lượt bạn';
@@ -390,11 +397,123 @@ function inviteBox(url, primary) {
   return box;
 }
 
+// ---------- đi dạo ----------
+const canRoam = () => !!state && !me().inRound;
+let roamSent = null, roamAt = 0; // chỗ đứng đã báo cho cả bàn, và lúc báo
+/** Báo chỗ đứng cho cả bàn, nhiều nhất 5 lần một giây. */
+function tellRoam() {
+  const at = canRoam() ? view.roamSpot() : null, now = performance.now();
+  if (now - roamAt < 200 || at === roamSent || (at && roamSent && Math.abs(at[0] - roamSent[0]) < .001 && Math.abs(at[1] - roamSent[1]) < .03)) return;
+  roamAt = now; roamSent = at;
+  send(at ? { t: 'walk', at: at[0], r: at[1] } : { t: 'walk', at: null });
+}
+function toggleRoam() {
+  if (!view.roaming() && !canRoam()) return;
+  held.clear();
+  view.setRoam(!view.roaming());
+  $('roamBtn').blur(); // để phím Space là nhảy chứ không bấm lại nút này
+  closeToss();
+  $('chat').hidden = true;
+  renderHud();
+}
+function onWalk({ id, to }) {
+  const p = state?.players.find((q) => q.id === id);
+  if (!p) return;
+  const changed = (p.walk == null) !== (to == null);
+  p.walk = to;
+  view.stroll(id, to);
+  if (changed) { renderTags(); if (view.roaming()) renderHud(); }
+}
+function poke(id) { if (view.roaming()) view.inspect(id); else openToss(id); }
+function nextPerson(id) {
+  const list = state.players, i = list.findIndex((p) => p.id === id);
+  for (let k = 1; k < list.length; k++) { const p = list[(i + k) % list.length]; if (p.id !== state.me) return p.id; }
+  return id;
+}
+/** Tình hình của người đang soi. Bài úp thì chỉ biết số lá, như mọi người trong bàn. */
+function personCard(p) {
+  const s = state, row = book.rows.find((r) => r.id === p.id), title = badge(p, titles(s.players)), facts = [];
+  facts.push([row ? `Thắng ${row.wins}, thua ${row.losses}` : 'Chưa chơi ván nào']);
+  if (title) facts.push([title[0], `badge ${title[1]}`]);
+  if (p.punish) facts.push([PUNISH[p.punish]]);
+  if (p.left) facts.push(['Đã rời bàn']);
+  else if (!p.online) facts.push(['Mất kết nối']);
+  if (p.walk != null) facts.push(['Đang đi dạo']);
+  else if (s.phase !== 'waiting') {
+    if (!p.inRound) facts.push(['Nghỉ ván']);
+    if (p.id === s.bankerId) facts.push([role(), 'role']);
+    if (p.inRound && p.bet && s.game !== 'tienlen') facts.push([`Cược ${betText(p)}`]);
+    p.hands.forEach((h, k) => facts.push([(p.hands.length > 1 ? `${doorName(k)}: ` : '') + (h.label || `${h.count} lá úp`)]));
+  }
+  return { card: p.name, net: p.net, facts };
+}
+function roamItems(items, btn) {
+  const p = state.players.find((q) => q.id === view.inspecting());
+  if (!p) return items.push({ steer: true });
+  items.push(personCard(p));
+  btn('Lùi ra', () => view.inspect(null));
+  if (state.players.length > 2) btn('Người kế', () => view.inspect(nextPerson(p.id)));
+  btn('Ném đồ', () => openToss(p.id), { primary: true, off: p.left });
+}
+/** Cần gạt và nút nhảy; actionKey không đổi khi đang đi nên ngón tay đang giữ không bị hụt. */
+function steerPad() {
+  const pad = el('div', 'stick'), knob = el('i'), up = el('button', 'jump', 'Nhảy');
+  pad.append(knob);
+  pad.setAttribute('role', 'img');
+  pad.setAttribute('aria-label', 'Cần gạt để đi, hoặc dùng phím W A S D');
+  let finger = null;
+  const move = (e) => {
+    if (e.pointerId !== finger) return;
+    const box = pad.getBoundingClientRect(), R = box.width / 2 - 18;
+    let x = (e.clientX - box.left - box.width / 2) / R, y = (e.clientY - box.top - box.height / 2) / R;
+    const far = Math.hypot(x, y), k = far > 1 ? 1 / far : 1;
+    x *= k; y *= k;
+    knob.style.transform = `translate(${x * R}px, ${y * R}px)`;
+    if (far < .18) view.steer(0, 0); else view.steer(x, -y);
+  };
+  const stop = (e) => { if (e.pointerId !== finger) return; finger = null; knob.style.transform = ''; view.steer(0, 0); };
+  pad.onpointerdown = (e) => { if (finger != null) return; finger = e.pointerId; pad.setPointerCapture(finger); move(e); };
+  pad.onpointermove = move;
+  pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = stop;
+  pad.oncontextmenu = up.oncontextmenu = (e) => e.preventDefault(); // giữ lâu trên điện thoại
+  up.onpointerdown = hopUp;
+  up.onclick = (e) => { if (!e.detail) hopUp(); }; // bấm bằng bàn phím
+  return [pad, up];
+}
+function hopUp() { if (view.roaming() && view.jump()) send({ t: 'jump' }); }
+// theo vị trí phím (e.code) để bộ gõ tiếng Việt hay Caps Lock không làm lệch
+const SIDE = { KeyA: -1, ArrowLeft: -1, KeyD: 1, ArrowRight: 1 }, AHEAD = { KeyW: 1, ArrowUp: 1, KeyS: -1, ArrowDown: -1 };
+const held = new Set();
+function drive(code, down) {
+  held.delete(code);
+  if (down) held.add(code);
+  const last = (keys) => keys[[...held].filter((k) => k in keys).pop()] || 0; // hai phím ngược nhau: theo phím bấm sau
+  view.steer(last(SIDE), last(AHEAD));
+}
+function letGo() { held.clear(); view.steer(0, 0); }
+addEventListener('keydown', (e) => {
+  if (!view.roaming() || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, dialog')) return;
+  if (e.code in SIDE || e.code in AHEAD) { e.preventDefault(); if (!held.has(e.code)) drive(e.code, true); }
+  else if (e.code === 'Space') {
+    if (e.target.closest?.('button')?.matches(':focus-visible')) return; // đang chọn nút bằng phím Tab
+    e.preventDefault();
+    hopUp();
+  } else if (e.key === 'Escape' && !tossAt) { if (view.inspecting()) view.inspect(null); else toggleRoam(); }
+}, { capture: true });
+addEventListener('keyup', (e) => { if (held.has(e.code)) drive(e.code, false); });
+addEventListener('blur', letGo);
+addEventListener('focusin', (e) => { if (e.target.closest('input, dialog')) letGo(); });
+$('roamBtn').onclick = toggleRoam;
+
 let actionKey = '';
 function renderHud() {
   const s = state, m = me(), boss = s.bankerId === s.me;
   $('statusText').textContent = statusText();
   $('timer').style.visibility = s.phase === 'waiting' ? 'hidden' : '';
+  const roam = view.roaming();
+  $('roamBtn').hidden = !roam && !canRoam();
+  $('roamBtn').textContent = roam ? 'Về ghế' : 'Đi dạo';
+  $('roamBtn').classList.toggle('primary', roam && !view.inspecting());
 
   const info = $('meInfo');
   info.replaceChildren(el('b', '', m.name), ' ', el('span', `coin ${tone(m.net)}`, signedShort(m.net)));
@@ -418,7 +537,8 @@ function renderHud() {
     on: k === focus && s.phase !== 'result',
     fn: () => { setFocus(k); renderHud(); },
   })) });
-  if (s.phase === 'waiting') {
+  if (roam) roamItems(items, btn);
+  else if (s.phase === 'waiting') {
     items.push({ invite: inviteUrl(), primary: s.players.length < 2 });
     if (tienlen) items.push({ hint: `Mức cược ${full(s.nextStake)}` });
     if (tienlen && s.hostId === s.me) items.push({ name: 'Mức cược', picks: stakePicks() });
@@ -472,11 +592,19 @@ function renderHud() {
   }
 
   // chỉ dựng lại khi thật sự đổi, để ngón tay đang chạm không bị mất nút
-  const key = `${s.round}${s.phase}${JSON.stringify(items)}${s.game}${[...selected]}|${s.tl?.trick?.cards}`;
+  const key = roam ? `roam${JSON.stringify(items)}` : `${s.round}${s.phase}${JSON.stringify(items)}${s.game}${[...selected]}|${s.tl?.trick?.cards}`;
   if (key === actionKey) return;
   actionKey = key;
   const scrolled = $('actions').querySelector('.picks.wrap')?.scrollLeft || 0;
-  $('actions').replaceChildren(...items.map((it) => {
+  $('actions').replaceChildren(...items.flatMap((it) => {
+    if (it.steer) return steerPad();
+    if (it.card) {
+      const box = el('div', 'card'), name = el('b', '', `${it.card} `), facts = el('div');
+      name.append(el('span', `coin ${tone(it.net)}`, signedShort(it.net)));
+      facts.append(...it.facts.map(([text, cls]) => el('span', cls || '', text)));
+      box.append(name, facts);
+      return box;
+    }
     if (it.invite) return inviteBox(it.invite, it.primary);
     if (it.hint) return el('div', 'hint', it.hint);
     if (it.picks) return picks(it.picks, it.name);
@@ -573,14 +701,14 @@ function renderTags() {
       const root = el('div', 'tag');
       t = { root, box: el('div', 'in'), bubble: el('div', 'bubble') };
       t.box.setAttribute('role', 'button'); t.box.tabIndex = 0; t.box.title = 'Chạm để ném đồ';
-      t.box.onclick = (e) => { if (!e.target.closest('button')) openToss(p.id); };
-      t.box.onkeydown = (e) => { if (e.target === t.box && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openToss(p.id); } };
+      t.box.onclick = (e) => { if (!e.target.closest('button')) poke(p.id); };
+      t.box.onkeydown = (e) => { if (e.target === t.box && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); poke(p.id); } };
       root.append(t.bubble, t.box);
       $('labels').append(root);
       tags.set(p.id, t);
     }
     const boss = p.id === state.bankerId && state.phase !== 'waiting', tl = state.tl;
-    t.root.className = `tag${boss ? ' banker' : ''}${tl?.turn === p.id ? ' turn' : ''}${p.online && !p.left ? '' : ' off'}`;
+    t.root.className = `tag${boss ? ' banker' : ''}${tl?.turn === p.id ? ' turn' : ''}${p.walk == null ? '' : ' roam'}${p.online && !p.left ? '' : ' off'}`;
     const title = badge(p, top);
     const key = JSON.stringify([p, title, boss, crowd, state.phase, tl && [tl.turn === p.id, tl.passed.includes(p.id), tl.places[p.id]]]);
     if (t.key === key) continue; // giữ nguyên DOM để hiệu ứng không chạy lại
@@ -598,7 +726,7 @@ function renderTags() {
     // bàn đông: mỗi nhãn chỉ giữ một dòng tình hình, số lá đã thấy trên bàn
     const told = crowd && (p.hands.some((h) => h.label) || (state.phase === 'play' && p.hands.some((h) => h.done)));
     if (p.bet && !told && !tl && ['betting', 'peek', 'play', 'dealer'].includes(state.phase) && p.hands.every((h) => !h.checked)) t.box.append(el('div', '', state.game === 'tienlen' ? 'Vào ván' : `Cược ${betText(p)}`));
-    if (!p.inRound && state.phase !== 'waiting' && !p.left) t.box.append(el('div', '', 'Nghỉ ván'));
+    if (!p.inRound && state.phase !== 'waiting' && !p.left) t.box.append(el('div', '', p.walk == null ? 'Nghỉ ván' : 'Đang đi dạo'));
     if (state.phase === 'play' && p.inRound && !boss && (!crowd || told) && p.hands.some((h) => !h.checked)) {
       const done = p.hands.filter((h) => h.done).length, total = p.hands.reduce((n, h) => n + h.count, 0);
       t.box.append(el('div', '', many ? (done === p.hands.length ? 'Xong' : `Xong ${done}/${p.hands.length} cửa`) : done ? `Xong, ${total} lá` : `${total} lá`));
@@ -785,7 +913,7 @@ sound.onVoices(paintSettings);
 paintSettings();
 document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => $(b.dataset.open).showModal(); });
 
-view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard, onPoke: openToss, onHit, onPunish });
+view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard, onPoke: openToss, onInspect: () => { closeToss(); if (state) renderHud(); }, onHit, onPunish });
 await Promise.race([
   Promise.all([document.fonts.load('700 58px Phudu', 'AJQK0123456789'), document.fonts.ready]),
   new Promise((r) => setTimeout(r, 2500)),
@@ -793,10 +921,12 @@ await Promise.race([
 addEventListener('resize', () => { for (const t of tags.values()) t.top = 0; });
 view.showLobby();
 view.start(() => {
-  const spots = [];
+  const spots = [], seen = new Set();
+  if (state) tellRoam();
   view.eachHead((id, x, y) => {
     const t = tags.get(id);
-    if (!t) return;
+    if (!t || (view.roaming() && (x < -20 || x > innerWidth + 20))) return; // đi dạo thì có người nằm ngoài khung hình
+    seen.add(t);
     if (!t.top) {
       t.w = t.box.offsetWidth; t.h = t.box.offsetHeight;
       t.top = $('timer').getBoundingClientRect().bottom + 6 + t.h; // không đè lên dòng trạng thái
@@ -804,6 +934,8 @@ view.start(() => {
     const edge = Math.min(56, t.w / 2 + 4);
     spots.push({ t, x: Math.min(innerWidth - edge, Math.max(edge, x)), y: Math.max(t.top, y) });
   });
+  for (const t of tags.values()) t.root.classList.toggle('away', !seen.has(t));
+  for (const [id, t] of tags) t.root.classList.toggle('near', id === view.inspecting()); // tên đã có trên thẻ soi
   // người ngồi gần giữ chỗ, nhãn của người ngồi xa hơn né lên trên
   spots.sort((a, b) => b.y - a.y).forEach((a, i) => {
     for (const b of spots.slice(0, i)) {

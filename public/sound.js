@@ -86,7 +86,10 @@ function slide(points, { at = 0, gain = .15, type = 'sawtooth', wobble, formant,
 // tên tiếng -> [file, âm lượng, chỉ phát mấy giây đầu]; nhiều file thì chọn ngẫu nhiên
 const FILES = {
   trombone: [['sad-trombone-175409', .5]],
-  laugh: [['crowd-laugh-324894', .5], ['dad-joke-groan-laugh-333403', .6]],
+  laugh: [['crowd-laugh-324894', .5], ['dad-joke-groan-laugh-333403', .6], ['haha-1', 1], ['haha-2', .7], ['haha-3', 1.1]],
+  getout: [['get-out', .4]],
+  fahh: [['fahh-pump', .6]],
+  gay: [['gay', .55]],
   rimshot: [['ba-dum-tss-and-crickets-431813', .5]],
   boing: [['boing-540790', .85]],
   bonk: [['bonk-573047', .9]],
@@ -179,6 +182,12 @@ const SOUNDS = {
   },
   /** Dế kêu trong im lặng. */
   crickets: () => [0, .55].forEach((from) => { for (let i = 0; i < 4; i++) tone(4300, from + i * .06, .045, .12, 'sine'); }),
+  /** Đuổi ra khỏi bàn. */
+  getout: () => slide([[0, 300], [.1, 520], [.7, 210]], { gain: .8, wobble: [20, 25], formant: [600, 1300, 2500] }),
+  /** "Phaaa" ngao ngán. */
+  fahh: () => { noise(.12, 3500, .6); slide([[0, 330], [.15, 420], [1.2, 260]], { at: .06, gain: .8, wobble: [9, 14], formant: [800, 1250, 2600] }); },
+  /** Tiếng ngân vang rồi tắt dần. */
+  gay: () => slide([[0, 240], [.12, 330], [1.6, 300]], { gain: .7, wobble: [5, 8], formant: [500, 1900, 2500] }),
   /** Chút chít khi bỏ lượt. */
   squeak: () => slide([[0, 900], [.06, 1500], [.16, 1000]], { gain: .1, type: 'sine' }),
   /** Còi trượt: sắp hết bài. */
