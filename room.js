@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { GAMES, NOTES, STAKES, validBet, nextBanker, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS } from './shared/rules.js';
+import { GAMES, NOTES, STAKES, validBet, nextBanker, canCheck, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS } from './shared/rules.js';
 import { TienLen, suggest } from './shared/tienlen.js';
-import { THROWS, botLine, kindly, mcLine } from './shared/fun.js';
+import { THROWS, REVENGE, botLine, kindly, mcLine } from './shared/fun.js';
 
 export const MAX_PLAYERS = 8;
 const HISTORY = 200;
@@ -11,6 +11,7 @@ const BOTS = [['Cô Tấm', 2], ['Chú Cuội', 1], ['Bà Tám', 0], ['Anh Tèo'
 export const DEFAULT_TIMES = {
   bet: 25000, peek: 30000, play: 35000, dealer: 40000, turn: 25000, result: 9000,
   door: 15000, // xì dách: thêm giờ cho mỗi cửa từ cửa thứ hai
+  check: 5000, // xì dách: thêm giờ cho cái với mỗi người phải xét từ người thứ hai
   deal: 2500,  // tiến lên: chờ chia xong 13 lá mới tính giờ
   grace: 300000, // điện thoại hay khoá màn hình: giữ chỗ 5 phút
   botBet: [800, 3000], botShow: [5000, 12000], botAct: [1200, 2600], botFun: [900, 2200],
@@ -308,7 +309,8 @@ export class Room {
     if (this.phase === 'play' && p.id !== this.bankerId && !hand.done) {
       if (this.draw(hand) || this.eval(hand).points === 21) hand.done = true;
     } else if (this.phase === 'dealer' && p.id === this.bankerId) {
-      if (this.draw(hand)) return this.finish();
+      if (this.eval(hand).bust || hand.cards.length >= MAX_CARDS) return; // quắc hay đủ 5 lá vẫn mở bài từng người
+      this.draw(hand);
     } else return;
     this.broadcast();
     this.checkProgress();
@@ -321,14 +323,12 @@ export class Room {
       hand.done = true;
       this.broadcast();
       this.checkProgress();
-    } else if (this.phase === 'dealer' && p.id === this.bankerId && this.eval(hand).points >= DEALER_MIN) {
-      this.finish();
     }
   }
 
   /** Cái xét riêng một cửa bằng bài đang có, sau đó vẫn được rút tiếp. */
   checkOne(p, targetId, k = 0) {
-    if (this.phase !== 'dealer' || p.id !== this.bankerId || this.eval(p.hands[0]).points < DEALER_MIN) return;
+    if (this.phase !== 'dealer' || p.id !== this.bankerId || !canCheck(p.hands[0].cards)) return;
     const target = this.active.find((q) => q.id === targetId && q !== p);
     const hand = Number.isInteger(k) && target?.hands[k];
     if (!hand || hand.checked) return;
@@ -351,7 +351,7 @@ export class Room {
   endPlay() {
     for (const p of this.active) if (p.id !== this.bankerId) this.autoPlay(p);
     if (this.doors().every(([, h]) => h.checked)) return this.finish();
-    this.setPhase('dealer', () => this.autoDealer());
+    this.setPhase('dealer', () => this.autoDealer(), this.times.check * (this.active.length - 2));
     if (this.banker.left) return this.autoDealer();
     if (this.banker.bot) this.botDeal();
     this.broadcast();
@@ -359,7 +359,7 @@ export class Room {
 
   autoDealer() {
     const hand = this.banker.hands[0];
-    while (this.eval(hand).points < DEALER_MIN && !this.draw(hand));
+    while (!canCheck(hand.cards)) this.draw(hand);
     this.finish();
   }
 
@@ -372,10 +372,15 @@ export class Room {
     });
   }
 
+  /** Máy làm cái: rút đến 16 rồi mở bài từng người. */
   botDeal() {
     this.later(this.times.botAct, () => {
-      if (this.eval(this.banker.hands[0]).points >= DEALER_MIN + 1) return this.finish();
-      this.hit(this.banker);
+      const boss = this.banker, hand = boss.hands[0];
+      if (this.eval(hand).points <= DEALER_MIN && hand.cards.length < MAX_CARDS) this.hit(boss);
+      else {
+        const next = this.active.find((p) => p !== boss && p.hands.some((h) => !h.checked));
+        next.hands.forEach((_, k) => this.checkOne(boss, next.id, k));
+      }
       if (this.phase === 'dealer') this.botDeal();
     });
   }
@@ -537,8 +542,8 @@ export class Room {
     for (const x of this.players) this.send(x, { t: 'throw', from: p.id, to: q.id, item });
     if (!q.bot || p.bot) return; // máy không đánh nhau với máy
     const nice = kindly(item);
-    this.botSay(q, nice ? 'love' : 'hit', .5);
-    if (randomInt(100) < 55) this.forFun(q, () => this.toss(q, p.id, nice ? 'hoa' : ['dep', 'cachua', 'trung'][randomInt(3)]));
+    this.botSay(q, nice ? 'love' : item === 'cut' ? 'stink' : 'hit', .5);
+    if (randomInt(100) < 55) this.forFun(q, () => this.toss(q, p.id, nice ? 'hoa' : REVENGE[randomInt(REVENGE.length)]));
   }
 
   /** Chuyện vui của máy, chạy riêng để qua ván mới cũng không bị huỷ. */
@@ -559,7 +564,7 @@ export class Room {
     const bot = bots[randomInt(bots.length)];
     this.botSay(bot, bot.delta > 0 ? 'win' : 'lose', .45);
     const winner = this.active.find((p) => !p.bot && !p.left && p.delta > 0);
-    if (bot.delta < 0 && winner && randomInt(100) < 25) this.forFun(bot, () => this.toss(bot, winner.id, ['dep', 'cachua', 'trung'][randomInt(3)]));
+    if (bot.delta < 0 && winner && randomInt(100) < 25) this.forFun(bot, () => this.toss(bot, winner.id, REVENGE[randomInt(REVENGE.length)]));
   }
 
   // ---------- gửi dữ liệu ----------

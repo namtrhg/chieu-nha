@@ -1,7 +1,7 @@
 import * as view from './scene.js';
 import * as sound from './sound.js';
 import { QUICK, THROWS, chatSound, handSound, moveSounds, quip, resultSound, titles } from '/shared/fun.js';
-import { GAMES, NOTES, STAKES, MAX_BET, MAX_CARDS, MAX_DOORS, PLAYER_MIN, DEALER_MIN, rankOf, suitOf } from '/shared/rules.js';
+import { GAMES, NOTES, STAKES, MAX_BET, MAX_CARDS, MAX_DOORS, PLAYER_MIN, DEALER_MIN, canCheck, rankOf, suitOf } from '/shared/rules.js';
 import { beats, combo, moves, suggest } from '/shared/tienlen.js';
 
 const $ = (id) => document.getElementById(id);
@@ -251,13 +251,15 @@ function statusText() {
     }
     return `Chờ ${waitingNames(s.players.filter((p) => p.inRound && p.id !== s.bankerId && p.hands.some((h) => !h.done)))} rút bài`;
   }
-  return boss ? 'Bạn là cái: rút thêm hoặc xét bài' : `Cái ${banker} đang rút bài`;
+  const begun = s.players.some((p) => p.id !== s.bankerId && p.hands.some((h) => h.checked));
+  if (boss) return !handOpen(m.hands[0], 0) ? 'Kéo mép lá bài để nặn' : canCheck(m.hands[0].cards) ? 'Bạn là cái: chọn người để xét bài' : 'Bạn là cái: rút thêm bài';
+  return `Cái ${banker} đang ${begun ? 'xét từng người' : 'rút bài'}`;
 }
 
 const betText = (p) => short(p.bet) + (p.doors > 1 ? ` × ${p.doors}` : '');
 /** Hàng nút chọn một trong nhiều: { text, sub, tone, on, off, fn }. */
 function picks(list, name) {
-  const row = el('div', 'picks');
+  const row = el('div', list.some((o) => o.wrap) ? 'picks wrap' : 'picks');
   row.setAttribute('role', 'group'); row.setAttribute('aria-label', name);
   for (const o of list) {
     const b = el('button', '', o.text);
@@ -386,15 +388,24 @@ function renderHud() {
       act({ t: 'unbet' });
     });
   } else if (['peek', 'play', 'dealer'].includes(s.phase) && m.inRound && cur && !cur.shown) {
-    if (hand && m.hands.length < 2) items.push({ hint: `Bài của bạn: ${hand.label}` });
+    const ready = s.phase !== 'dealer' || !boss || !cur.cards || canCheck(cur.cards);
+    if (hand && m.hands.length < 2) items.push({ hint: `Bài của bạn: ${hand.label}${ready ? '' : `, đủ ${DEALER_MIN} mới được xét`}` });
     if (!open) btn('Lật nhanh', () => view.peelAll());
     else if (s.phase === 'peek') btn('Ngửa bài', () => act({ t: 'show' }), { primary: true });
     else if (s.phase === 'play' && !boss && !cur.done) {
       btn('Rút thêm', () => act({ t: 'hit', hand: focus }), { primary: hand.points < PLAYER_MIN, off: cur.count >= MAX_CARDS });
       btn(hand.points < PLAYER_MIN ? `Dằn (đủ ${PLAYER_MIN})` : 'Dằn', () => act({ t: 'stand', hand: focus }), { primary: hand.points >= PLAYER_MIN, off: hand.points < PLAYER_MIN });
     } else if (s.phase === 'dealer' && boss) {
-      btn('Rút thêm', () => act({ t: 'hit' }), { primary: hand.points < DEALER_MIN });
-      btn(hand.points < DEALER_MIN ? `Xét hết (đủ ${DEALER_MIN})` : 'Xét hết', () => act({ t: 'stand' }), { primary: hand.points >= DEALER_MIN, off: hand.points < DEALER_MIN });
+      // mỗi lần bấm mở một cửa; xét xong nút vẫn đứng yên để bấm đúp không trúng người kế bên
+      const others = s.players.filter((p) => p.inRound && p.id !== s.me);
+      items.push({ name: 'Xét bài từng người', picks: others.map((p) => {
+        const k = p.hands.findIndex((h) => !h.checked), many = p.hands.length > 1;
+        return {
+          text: `Xét ${p.name}`, sub: k < 0 ? 'Đã xét' : `${many ? `Cửa ${k + 1}/${p.hands.length}, ` : 'Cược '}${short(p.bet)}`, wrap: true, off: !ready || k < 0,
+          fn: () => send({ t: 'check', id: p.id, hand: k }),
+        };
+      }) });
+      if (!hand.bust && cur.count < MAX_CARDS) btn('Rút thêm', () => act({ t: 'hit' }), { primary: !ready });
     }
   } else if (['play', 'dealer'].includes(s.phase) && cur?.checked && m.hands.length < 2) {
     items.push({ hint: `${cur.label}${cur.against ? `, cái ${cur.against}` : ''}: ${cur.delta ? signedFull(cur.delta) : 'hoà'}` });
@@ -501,10 +512,8 @@ function renderTags() {
     }
     const boss = p.id === state.bankerId && state.phase !== 'waiting', tl = state.tl;
     t.root.className = `tag${boss ? ' banker' : ''}${tl?.turn === p.id ? ' turn' : ''}${p.online && !p.left ? '' : ' off'}`;
-    const mine = state.phase === 'dealer' && state.bankerId === state.me ? me() : null;
-    const canCheck = !!mine && p.inRound && p.hands.some((h) => !h.checked) && handOpen(mine.hands[0], 0) && GAMES.xidach.evaluate(mine.hands[0].cards).points >= DEALER_MIN;
     const title = badge(p, top);
-    const key = JSON.stringify([p, title, boss, state.phase, canCheck, tl && [tl.turn === p.id, tl.passed.includes(p.id), tl.places[p.id]]]);
+    const key = JSON.stringify([p, title, boss, state.phase, tl && [tl.turn === p.id, tl.passed.includes(p.id), tl.places[p.id]]]);
     if (t.key === key) continue; // giữ nguyên DOM để hiệu ứng không chạy lại
     t.key = key;
     t.top = 0; // đo lại ở khung hình sau
@@ -533,16 +542,6 @@ function renderTags() {
       }
       t.box.append(line);
     });
-    if (canCheck) {
-      const row = el('div', 'checks');
-      p.hands.forEach((h, k) => {
-        if (h.checked) return;
-        const b = el('button', 'primary', many ? `Xét ${k + 1}` : 'Xét');
-        b.onclick = () => { b.disabled = true; send({ t: 'check', id: p.id, hand: k }); };
-        row.append(b);
-      });
-      t.box.append(row);
-    }
   }
   for (const [id, t] of tags) if (!alive.has(id)) { t.root.remove(); tags.delete(id); }
 }

@@ -6,7 +6,7 @@ import { createGame } from '../server.js';
 import { Room, DEFAULT_TIMES } from '../room.js';
 import { TienLen, tlSort } from '../shared/tienlen.js';
 
-const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10], botFun: [5, 20], toss: 120, undo: 60, rebet: 200 };
+const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10], botFun: [5, 20], toss: 120, undo: 60, rebet: 200, check: 50 };
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 async function client(url, join) {
@@ -106,7 +106,8 @@ test('xì dách: chơi nhiều ván, giấu bài, sổ luôn cân bằng 0', asy
     seen.add(s.phase);
     for (const p of s.players) if (p !== me) for (const h of p.hands) if (!h.shown) assert.equal(h.cards, null);
     if (s.phase === 'betting' && !me.bet) a.send({ t: 'bet', amount: 30000, doors: 3 });
-    if (s.phase === 'play' || s.phase === 'dealer') for (const hand of [0, 1, 2]) a.send({ t: 'stand', hand });
+    if (s.phase === 'play') for (const hand of [0, 1, 2]) a.send({ t: 'stand', hand });
+    if (s.phase === 'dealer' && s.bankerId === s.me) for (const p of s.players) for (const hand of [0, 1, 2]) a.send({ t: 'check', id: p.id, hand });
   });
   b.ws.on('message', () => { if (b.state?.phase === 'betting') b.send({ t: 'bet', amount: 20000 }); });
   a.send({ t: 'start' });
@@ -114,6 +115,58 @@ test('xì dách: chơi nhiều ván, giấu bài, sổ luôn cân bằng 0', asy
   assert.ok(seen.has('play'));
   for (const h of a.book.history) assert.equal(sum(Object.values(h.deltas)), 0);
   assert.equal(sum(a.book.rows.map((r) => r.net)), 0);
+});
+
+// bàn xì dách đang tới lượt cái, bài và chồng bài định sẵn
+function dealerTable(t, { bot = false, boss, others, deck, times: own = DEFAULT_TIMES }) {
+  const room = new Room('TEST', { game: 'xidach', times: own, onEmpty() {} });
+  t.after(() => room.destroy());
+  const ws = () => ({ readyState: 0, close() {} });
+  const cai = room.add({ name: 'cai', bot, ws: bot ? null : ws() });
+  const con = others.map((_, i) => room.add({ name: `con${i}`, ws: ws() }));
+  const tay = (cards) => ({ cards, done: true, shown: false, checked: false, delta: 0 });
+  room.bankerId = cai.id;
+  cai.inRound = true; cai.hands = [tay(boss)];
+  con.forEach((p, i) => Object.assign(p, { inRound: true, bet: 10000, hands: others[i].map(tay) }));
+  room.deck = deck;
+  room.phase = 'play';
+  return { room, cai, con };
+}
+
+test('xì dách: cái quắc hay đủ 5 lá vẫn mở từng người, không rút thêm được', (t) => {
+  const quac = dealerTable(t, { boss: [9, 5], others: [[[9 + 13, 7]], [[9 + 26, 8]]], deck: [2, 10] }); // 16, rút J
+  quac.room.endPlay();
+  quac.room.hit(quac.cai);
+  quac.room.hit(quac.cai);
+  assert.equal(quac.cai.hands[0].cards.length, 3);
+  assert.equal(quac.room.phase, 'dealer');
+  quac.room.checkOne(quac.cai, quac.con[1].id, 0);
+  assert.deepEqual(quac.con.map((p) => [p.hands[0].shown, p.delta]), [[false, 0], [true, 10000]]);
+  quac.room.checkOne(quac.cai, quac.con[0].id, 0);
+  assert.equal(quac.room.phase, 'result');
+
+  const nam = dealerTable(t, { boss: [1, 14, 27, 2], others: [[[9, 7]], [[22, 8]]], deck: [15, 40] }); // 2 2 2 3 2: ngũ linh 11
+  nam.room.endPlay();
+  nam.room.checkOne(nam.cai, nam.con[0].id, 0);
+  assert.equal(nam.con[0].hands[0].checked, false); // 9 điểm, chưa đủ 15
+  nam.room.hit(nam.cai);
+  nam.room.hit(nam.cai);
+  assert.equal(nam.cai.hands[0].cards.length, 5);
+  nam.room.checkOne(nam.cai, nam.con[0].id, 0);
+  assert.equal(nam.con[0].delta, -20000);
+  nam.room.autoDealer(); // hết giờ: không rút lá thứ sáu
+  assert.equal(nam.cai.hands[0].cards.length, 5);
+  assert.equal(nam.room.phase, 'result');
+});
+
+test('xì dách: máy làm cái cũng mở bài từng người một', async (t) => {
+  const { room, con } = dealerTable(t, { bot: true, boss: [9, 9 + 13], others: [[[9 + 26, 7], [6, 8]], [[9 + 39, 8]], [[7 + 13, 8 + 13]]], deck: [], times: { ...times, dealer: 5000, result: 5000 } });
+  const seen = [], old = room.broadcast;
+  room.broadcast = function () { seen.push(con.filter((p) => p.hands.every((h) => h.checked)).length); return old.call(this); };
+  room.endPlay();
+  for (let i = 0; i < 300 && room.phase === 'dealer'; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(room.phase, 'result');
+  assert.deepEqual([...new Set(seen)], [0, 1, 2, 3]);
 });
 
 test('xì dách: cái xét từng nhà rồi rút tiếp, tiền đã xét không đổi', () => {
@@ -136,7 +189,13 @@ test('xì dách: cái xét từng nhà rồi rút tiếp, tiền đã xét khôn
   assert.equal(x.delta, 10000);
   assert.equal(room.phase, 'dealer');
   room.hit(cai);
-  room.stand(cai);
+  room.stand(cai); // không còn lối xét cả bàn một lượt
+  assert.equal(room.phase, 'dealer');
+  room.checkOne(cai, y.id, 0);
+  assert.equal(room.phase, 'dealer');
+  assert.equal(x.hands[1].shown, false);
+  room.checkOne(cai, x.id, 1);
+  assert.equal(room.phase, 'result');
   assert.deepEqual([x.hands.map((h) => h.delta), y.delta, cai.delta], [[10000, -10000], -10000, 10000]);
   room.destroy();
 });

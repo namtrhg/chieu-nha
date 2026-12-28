@@ -90,3 +90,6 @@ export const NOTES = [10000, 20000, 50000, 100000, 200000, 500000];
 export const STAKES = NOTES;           // mức cược chung của bàn tiến lên
 export const MAX_BET = 5000000;
 export const validBet = (n) => Number.isInteger(n) && n >= NOTES[0] && n <= MAX_BET && n % NOTES[0] === 0;
+
+/** Cái được mở bài nhà con khi đủ 15, hoặc đã cầm 5 lá không rút được nữa. */
+export const canCheck = (cards) => cards.length >= MAX_CARDS || GAMES.xidach.evaluate(cards).points >= DEALER_MIN;

@@ -39,6 +39,16 @@ const BUILD = {
     for (const [x, z, r] of [[0, 0, .12], [.08, .04, .08], [-.08, .03, .085], [.01, -.08, .08]]) part(g, new THREE.SphereGeometry(r, 14, 10), mat(0xfff8e6), x, .19, z);
     part(g, new THREE.TorusGeometry(.09, .026, 8, 20), mat(0xf6c869, { roughness: .15 }), .18, 0, 0);
   },
+  cut(g) { // ba vòng xoắn, chóp nhọn, hai mắt
+    const brown = mat(0x7a4a22, { roughness: .4 }), white = mat(0xffffff, { roughness: .3 }), black = mat(0x1c120a);
+    for (const [y, r, t] of [[-.13, .13, .085], [-.01, .09, .075], [.09, .05, .06]]) part(g, new THREE.TorusGeometry(r, t, 12, 28), brown, 0, y, 0).rotation.x = Math.PI / 2 + .08;
+    part(g, new THREE.SphereGeometry(.13, 16, 12), brown, 0, -.09, 0);
+    part(g, new THREE.ConeGeometry(.06, .16, 16), brown, .01, .2, 0).rotation.z = -.25;
+    for (const x of [-.06, .06]) {
+      part(g, new THREE.SphereGeometry(.042, 14, 10), white, x, .03, .145);
+      part(g, new THREE.SphereGeometry(.02, 10, 8), black, x, .03, .182);
+    }
+  },
 };
 /** Màu mảnh văng, và màu vết dính trên mặt nếu có. */
 export const HITS = {
@@ -47,6 +57,7 @@ export const HITS = {
   trung: { word: 'Chóc!', sound: 'crack', bits: [0xfff4dc, 0xf6b52a, 0xf4dcc0], stain: 0xfff4dc, core: 0xf6b52a },
   hoa: { word: 'Chụt!', sound: 'kiss', bits: [0xe23a5c, 0xf58ba2, 0xffc2ce] },
   bia: { word: 'Dzô!', sound: 'clink', bits: [0xfff8e6, 0xf0a81e, 0xffd980] },
+  cut: { word: 'Bẹt!', sound: 'poop', bits: [0x7a4a22, 0x96602f, 0x5a3416], stain: 0x7a4a22, core: 0x96602f },
 };
 const made = new Map();
 export function makeProp(kind) {

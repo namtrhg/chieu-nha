@@ -126,6 +126,8 @@ const SOUNDS = {
     slide([[0, f], [dur * .3, f * 1.35], [dur * .75, f * .8], [dur, f * 1.5]], { gain: .26, type: 'square', wobble: [some(22, 34), f * .35], cut: 620 });
     noise(dur, 420, .2);
   },
+  /** Cứt trúng mặt. */
+  poop: () => { voice('splat'); voice('fart'); },
   /** Lò xo. */
   boing: () => slide([[0, 130], [.1, 420], [.25, 210], [.7, 260]], { gain: .22, type: 'triangle', wobble: [17, 70] }),
   /** Rớt từ trên cao xuống rồi bẹp. */

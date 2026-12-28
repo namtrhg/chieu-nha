@@ -54,12 +54,15 @@ export function resultSound(s, rnd = Math.random) {
 
 // ---------- ném đồ, máy chọc ghẹo, MC ----------
 /** Đồ ném được; hình và tiếng nằm ở public/props.js. */
-export const THROWS = { dep: 'Dép', cachua: 'Cà chua', trung: 'Trứng', hoa: 'Hoa', bia: 'Bia' };
+export const THROWS = { dep: 'Dép', cachua: 'Cà chua', trung: 'Trứng', hoa: 'Hoa', bia: 'Bia', cut: 'Cứt' };
+/** Món máy ném khi trả đũa. */
+export const REVENGE = ['dep', 'cachua', 'trung', 'cut'];
 
 const BOT_LINES = {
   win: ['Ăn rồi, tối nay có phở!', 'Hay không bằng hên', 'Cho xin ít lộc nha', 'Dễ như ăn kẹo', 'Há há há!', 'Tiền về, tiền về!'],
   lose: ['Ơ kìa…', 'Bài gì kỳ vậy trời', 'Thôi, mai ăn mì gói', 'Ván này nháp thôi', 'Ai mượn chia bài vậy?', 'Te tò te…', 'Đen như mực luôn'],
   hit: ['Á đau!', 'Ai ném đó?', 'Mới gội đầu mà!', 'Chờ đó nha!', 'Trúng mắt tui rồi', 'Áo này mới mua đó!'],
+  stink: ['Thúi quá trời!', 'Ẹ, ai chơi dơ vậy?', 'Trời ơi, mới tắm xong!', 'Bịt mũi lại bà con ơi!'],
   love: ['Trời ơi, ngại quá', 'Cảm ơn nha!', 'Dzô dzô!', 'Thương quá đi'],
   chopped: ['Heo của tui!', 'Trời ơi con heo!', 'Nuôi heo cả ván đó…', 'Ác quá vậy!'],
 };
