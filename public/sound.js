@@ -2,6 +2,7 @@
 import { makeMusic } from './music.js';
 
 let ctx = null, out = null;
+let duck = null; // hạ mọi tiếng trong game khi MC đang nói
 let bus = null; // đang phát lệch trái/phải thì tiếng đi qua đây
 const sink = () => bus || out;
 export let enabled = localStorage.getItem('sound') !== 'off';
@@ -19,7 +20,8 @@ function attach(c) {
   // nhiều tiếng chồng nhau cũng không bị rè
   const limit = ctx.createDynamicsCompressor();
   limit.threshold.value = -8; limit.ratio.value = 12;
-  out.connect(limit).connect(ctx.destination);
+  duck = ctx.createGain();
+  out.connect(duck).connect(limit).connect(ctx.destination);
 }
 addEventListener('pointerdown', () => { if (!ctx) { attach(new AudioContext()); loadFiles(); startMusic(); wakeVoice(); } ctx.resume(); }, { capture: true });
 
@@ -218,7 +220,11 @@ export function toggleMusic() {
 export let mcOn = localStorage.getItem('mc') !== 'off';
 const synth = globalThis.speechSynthesis;
 // chỉ dùng giọng nằm trong máy, không gửi chữ (có tên người chơi) đi đâu
-const viVoice = () => synth?.getVoices().find((v) => /^vi/i.test(v.lang) && v.localService);
+const grade = (v) => { // cùng một giọng, máy có thể có nhiều bản: lấy bản rõ nhất
+  const id = `${v.name} ${v.voiceURI}`;
+  return /premium|cao cấp/i.test(id) ? 3 : /enhanced|nâng cao/i.test(id) ? 2 : /super-compact/i.test(id) ? 0 : 1;
+};
+const viVoice = () => synth?.getVoices().filter((v) => /^vi/i.test(v.lang) && v.localService).sort((a, b) => grade(b) - grade(a))[0];
 export const hasMc = () => !!viVoice();
 export const onVoices = (fn) => synth?.addEventListener?.('voiceschanged', fn);
 /** iPhone chỉ cho nói nếu lần đầu gọi ngay trong lúc chạm. */
@@ -229,23 +235,29 @@ export function toggleMc() {
   if (!mcOn) synth?.cancel();
   return mcOn;
 }
+let talk = null, talkTimer; // giữ câu đang nói để trình duyệt không dọn mất giữa chừng
+const duckTo = (v) => duck.gain.setTargetAtTime(v, ctx.currentTime, .06);
 export function say(text) {
   const v = enabled && mcOn && ctx && !document.hidden && viVoice();
   if (!v) return;
-  synth.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.voice = v; u.lang = v.lang; u.rate = 1.12; u.pitch = some(.8, 1.5); // mỗi câu một giọng cho vui
-  u.onstart = () => musicLevel(musicOn ? MUSIC * .3 : 0);
-  u.onend = u.onerror = () => musicLevel(musicOn ? MUSIC : 0);
+  if (synth.speaking || synth.pending) synth.cancel();
+  const u = talk = new SpeechSynthesisUtterance(text);
+  // giữ cao độ tự nhiên: tiếng Việt đổi cao độ là méo dấu
+  u.voice = v; u.lang = v.lang; u.rate = .92; u.pitch = 1; u.volume = 1;
+  const done = () => { if (talk === u) { talk = null; clearTimeout(talkTimer); duckTo(1); } };
+  u.onend = u.onerror = done;
+  clearTimeout(talkTimer);
+  talkTimer = setTimeout(done, 9000); // có máy quên báo nói xong
+  duckTo(.1);
   synth.speak(u);
 }
 
 /** Để kiểm tra: dựng một tiếng ra mảng mẫu, không phát loa. */
 export async function render(name, seconds = 3) {
-  const old = [ctx, out], c = new OfflineAudioContext(1, 44100 * seconds, 44100);
+  const old = [ctx, out, duck], c = new OfflineAudioContext(1, 44100 * seconds, 44100);
   attach(c); out.gain.value = 1;
   await loadFiles();
   if (name === 'music') { const g = ctx.createGain(); g.gain.value = MUSIC; g.connect(out); makeMusic(ctx, g).fill(seconds); } else voice(name);
-  [ctx, out] = old;
+  [ctx, out, duck] = old;
   return (await c.startRendering()).getChannelData(0);
 }

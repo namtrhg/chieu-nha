@@ -633,7 +633,7 @@ function onHit(id, h) {
 
 // ---------- linh tinh ----------
 function onNotice(m) {
-  const show = () => { toast(m.text); if (m.fx) sound.play(m.fx); if (m.say) sound.say(m.text); };
+  const show = () => { toast(m.text); if (m.fx) sound.play(m.fx); if (m.say) setTimeout(() => sound.say(m.text), m.fx ? 1100 : 0); }; // tiếng động xong MC mới nói
   if (m.fx === 'chop') { view.shake(1); word('CHẶT!', innerWidth / 2, innerHeight * .4, true); navigator.vibrate?.([60, 40, 120]); }
   if (!m.late) return show();
   const code = state?.code;
