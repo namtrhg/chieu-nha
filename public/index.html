@@ -69,6 +69,8 @@
   </section>
 </div>
 
+<div id="words" aria-hidden="true"></div>
+<div id="toss" hidden role="dialog" aria-labelledby="tossTitle"><b id="tossTitle"></b><div id="tossItems"></div></div>
 <div id="toast" role="status"></div>
 <div id="offline" hidden>Mất kết nối, đang vào lại…</div>
 
@@ -90,7 +92,8 @@
     <div id="stakeMenu"></div>
     <div class="row"><button id="addBot">Thêm máy</button><button id="removeBot">Bớt máy</button></div>
   </div>
-  <div class="row"><button id="soundBtn" aria-pressed="true"></button><button data-open="rules">Luật chơi</button></div>
+  <div class="row"><button id="soundBtn" aria-pressed="true"></button><button id="musicBtn" aria-pressed="true"></button></div>
+  <div class="row"><button id="mcBtn" aria-pressed="true"></button><button data-open="rules">Luật chơi</button></div>
   <form method="dialog"><button class="primary">Đóng</button></form>
 </dialog>
 
@@ -129,6 +132,7 @@
   </ul>
   <h3>Cách chơi</h3>
   <p>Tiến lên: chạm lá bài để chọn rồi bấm Đánh, hoặc bấm Gợi ý. 3 cây và xì dách: kéo lá bài từ mép để nặn từ từ, hoặc chạm một cái để lật ngay. Hết giờ mà chưa đặt cược thì nghỉ ván đó.</p>
+  <p>Chọc nhau: chạm vào một người để ném dép, cà chua, trứng, hoa hồng hay bia. Người lời nhất đội vương miện, người lỗ nhất có mây mưa trên đầu.</p>
   <form method="dialog"><button class="primary">Đã hiểu</button></form>
 </dialog>
 <script type="module" src="/main.js"></script>

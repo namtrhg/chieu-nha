@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { GAMES, NOTES, STAKES, validBet, nextBanker, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS } from './shared/rules.js';
 import { TienLen, suggest } from './shared/tienlen.js';
+import { THROWS, botLine, kindly, mcLine } from './shared/fun.js';
 
 export const MAX_PLAYERS = 8;
 const HISTORY = 200;
@@ -12,7 +13,8 @@ export const DEFAULT_TIMES = {
   door: 15000, // xì dách: thêm giờ cho mỗi cửa từ cửa thứ hai
   deal: 2500,  // tiến lên: chờ chia xong 13 lá mới tính giờ
   grace: 300000, // điện thoại hay khoá màn hình: giữ chỗ 5 phút
-  botBet: [800, 3000], botShow: [5000, 12000], botAct: [1200, 2600],
+  botBet: [800, 3000], botShow: [5000, 12000], botAct: [1200, 2600], botFun: [900, 2200],
+  toss: 800, // mỗi người ném cách nhau ít nhất chừng này
 };
 const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', result: 'result' };
 const DEALT = ['peek', 'play', 'dealer', 'turn'];
@@ -31,6 +33,7 @@ export class Room {
     this.total = 0;
     this.timer = null;
     this.botTimers = new Set();
+    this.funTimers = new Set();
     this.deck = [];
     this.book = new Map(); // sổ: id -> { id, name, bot, net, wins, losses }, giữ cả người đã rời bàn
     this.history = [];     // [{ n, game, banker, deltas: { id: số tiền } }]
@@ -47,7 +50,7 @@ export class Room {
     if (used.has(look)) look = [...Array(MAX_PLAYERS).keys()].find((i) => !used.has(i));
     const p = {
       id: randomUUID().slice(0, 8), token: randomUUID(), name, ws, bot, look,
-      left: false, graceTimer: null, sat: 0, place: 9, ...this.blank(),
+      left: false, graceTimer: null, sat: 0, place: 9, tossed: 0, ...this.blank(),
     };
     this.players.push(p);
     this.broadcast();
@@ -116,6 +119,7 @@ export class Room {
   destroy() {
     clearTimeout(this.timer);
     this.clearBots();
+    this.funTimers.forEach(clearTimeout);
     for (const p of this.players) {
       clearTimeout(p.graceTimer);
       p.left = true;
@@ -384,9 +388,11 @@ export class Room {
 
   play(p, cards) {
     if (this.phase !== 'turn' || !p.inRound) return;
+    const victim = this.players.find((q) => q.id === this.tl.trick?.by);
     const r = this.tl.play(p.id, cards);
     if (r.error) return this.send(p, { t: 'notice', text: r.error });
-    if (r.chop) this.notice(`${p.name} chặt bằng ${r.chop}!`, 'chop');
+    if (r.chop) this.notice(`${p.name} chặt bằng ${r.chop}!`, 'chop', { say: true });
+    if (r.chop) this.botSay(victim, 'chopped', 1);
     this.afterMove();
   }
 
@@ -456,16 +462,19 @@ export class Room {
     this.setPhase('result', next);
     this.broadcast();
     this.sendBook();
+    const line = mcLine(this.active.map((p) => ({ name: p.name, delta: p.delta, bet: p.bet, streak: this.book.get(p.id).streak, label: p.hands[0].label ?? this.tl?.label(p.id) ?? '' })));
+    if (line) this.notice(line, null, { say: true, late: true });
+    this.botGossip();
   }
 
   // ---------- sổ ----------
   record(active) {
     const deltas = {};
     for (const p of active) {
-      const row = this.book.get(p.id) || { id: p.id, name: p.name, bot: p.bot, net: 0, wins: 0, losses: 0 };
+      const row = this.book.get(p.id) || { id: p.id, name: p.name, bot: p.bot, net: 0, wins: 0, losses: 0, streak: 0 };
       row.net += p.delta;
-      if (p.delta > 0) row.wins++;
-      if (p.delta < 0) row.losses++;
+      if (p.delta > 0) { row.wins++; row.streak = Math.max(0, row.streak) + 1; }
+      if (p.delta < 0) { row.losses++; row.streak = Math.min(0, row.streak) - 1; }
       this.book.set(p.id, row);
       deltas[p.id] = p.delta;
     }
@@ -486,14 +495,47 @@ export class Room {
     for (const p of only ? [only] : this.players) this.send(p, msg);
   }
 
+  // ---------- chọc ghẹo ----------
+  toss(p, targetId, item) {
+    const q = this.players.find((x) => x.id === targetId && !x.left);
+    if (!q || q === p || !Object.hasOwn(THROWS, item) || Date.now() - p.tossed < this.times.toss) return;
+    p.tossed = Date.now();
+    for (const x of this.players) this.send(x, { t: 'throw', from: p.id, to: q.id, item });
+    if (!q.bot || p.bot) return; // máy không đánh nhau với máy
+    const nice = kindly(item);
+    this.botSay(q, nice ? 'love' : 'hit', .5);
+    if (randomInt(100) < 55) this.forFun(q, () => this.toss(q, p.id, nice ? 'hoa' : ['dep', 'cachua', 'trung'][randomInt(3)]));
+  }
+
+  /** Chuyện vui của máy, chạy riêng để qua ván mới cũng không bị huỷ. */
+  forFun(bot, fn) {
+    const [min, max] = this.times.botFun;
+    const t = setTimeout(() => { this.funTimers.delete(t); if (!bot.left && this.players.includes(bot)) fn(); }, randomInt(min, max + 1));
+    this.funTimers.add(t);
+  }
+
+  botSay(bot, mood, chance) {
+    if (bot?.bot && randomInt(100) < chance * 100) this.forFun(bot, () => this.chat(bot, botLine(mood)));
+  }
+
+  /** Hết ván: nhiều nhất một máy lên tiếng, thỉnh thoảng máy thua ném người thắng. */
+  botGossip() {
+    const bots = this.active.filter((p) => p.bot && !p.left && p.delta);
+    if (!bots.length) return;
+    const bot = bots[randomInt(bots.length)];
+    this.botSay(bot, bot.delta > 0 ? 'win' : 'lose', .45);
+    const winner = this.active.find((p) => !p.bot && !p.left && p.delta > 0);
+    if (bot.delta < 0 && winner && randomInt(100) < 25) this.forFun(bot, () => this.toss(bot, winner.id, ['dep', 'cachua', 'trung'][randomInt(3)]));
+  }
+
   // ---------- gửi dữ liệu ----------
   send(p, msg) {
     if (p.ws?.readyState === 1) p.ws.send(JSON.stringify(msg));
   }
 
-  /** fx: tên tiếng kèm theo trong public/sound.js, nếu có. */
-  notice(text, fx) {
-    for (const p of this.players) this.send(p, { t: 'notice', text, fx });
+  /** fx: tên tiếng kèm theo trong public/sound.js, nếu có. more.say: MC đọc to; more.late: chờ lật bài xong. */
+  notice(text, fx, more) {
+    for (const p of this.players) this.send(p, { t: 'notice', text, fx, ...more });
   }
 
   chat(from, text) {
@@ -510,7 +552,7 @@ export class Room {
       bankerId: this.bankerId, nextBankerId: this.phase === 'result' && this.rules.role ? this.nextBankerId : null,
       hostId: this.host?.id, me: me.id,
       players: this.players.map((p) => ({
-        id: p.id, name: p.name, bot: p.bot, look: p.look, bet: p.bet, doors: p.doors, net: this.book.get(p.id)?.net ?? 0,
+        id: p.id, name: p.name, bot: p.bot, look: p.look, bet: p.bet, doors: p.doors, net: this.book.get(p.id)?.net ?? 0, streak: this.book.get(p.id)?.streak ?? 0,
         inRound: p.inRound, delta: p.delta, left: p.left, online: p.bot || !!p.ws,
         hands: (p.hands || []).map((h) => ({
           shown: h.shown, done: h.done, checked: h.checked, against: h.against, delta: h.delta, count: h.cards.length,

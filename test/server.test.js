@@ -6,7 +6,7 @@ import { createGame } from '../server.js';
 import { Room, DEFAULT_TIMES } from '../room.js';
 import { TienLen, tlSort } from '../shared/tienlen.js';
 
-const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10] };
+const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10], botFun: [5, 20], toss: 120 };
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 async function client(url, join) {
@@ -220,7 +220,7 @@ test('tiến lên: chặt xong mà vòng đóng ngay vẫn báo được, có k�
   room.play(c, quad);
   assert.equal(room.tl.trick, null);
   assert.equal(room.tl.turn, c.id);
-  assert.deepEqual(got.findLast((m) => m.t === 'notice'), { t: 'notice', text: 'C chặt bằng tứ quý 6!', fx: 'chop' });
+  assert.deepEqual(got.findLast((m) => m.t === 'notice'), { t: 'notice', text: 'C chặt bằng tứ quý 6!', fx: 'chop', say: true });
 });
 
 test('không đặt cược thì nghỉ ván, không bị ghi sổ', async (t) => {
@@ -277,4 +277,42 @@ test('tắt máy chủ: báo người chơi, đóng kết nối và dừng hẳn
   assert.equal(code, 1012);
   assert.ok(a.log.some((m) => m.t === 'notice' && /cập nhật/.test(m.text)));
   assert.equal(g.rooms.size, 0);
+});
+
+test('ném đồ: cả bàn đều thấy, món lạ, tự ném mình hay ném dồn dập thì bỏ qua', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await b.until((c) => c.state?.players.length === 2);
+  const thrown = (c) => c.log.filter((m) => m.t === 'throw');
+  const me = a.state.me, you = b.state.me;
+  a.send({ t: 'throw', id: me, item: 'dep' });
+  a.send({ t: 'throw', id: you, item: 'constructor' });
+  a.send({ t: 'throw', id: 'không có', item: 'dep' });
+  a.send({ t: 'throw' });
+  a.send({ t: 'throw', id: you, item: 'dep' });
+  a.send({ t: 'throw', id: you, item: 'trung' }); // chưa hết giãn cách
+  b.send({ t: 'throw', id: me, item: 'hoa' });     // người khác thì ném được
+  await a.until((c) => thrown(c).length === 2);
+  await b.until((c) => thrown(c).length === 2);
+  assert.deepEqual(new Set(thrown(b).map((m) => m.item)), new Set(['dep', 'hoa']));
+  await new Promise((r) => setTimeout(r, 150));
+  a.send({ t: 'throw', id: you, item: 'trung' });
+  await b.until((c) => thrown(c).some((m) => m.item === 'trung'));
+});
+
+test('ném máy thì máy phản ứng; máy không ném nhau vô tận', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.state);
+  a.send({ t: 'addBot' }); a.send({ t: 'addBot' });
+  await a.until((c) => c.state.players.some((p) => p.bot));
+  const bot = a.state.players.find((p) => p.bot).id;
+  for (let i = 0; i < 12 && !a.log.some((m) => m.t === 'throw' && m.from === bot && m.to === a.state.me); i++) {
+    a.send({ t: 'throw', id: bot, item: 'cachua' });
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  assert.ok(a.log.some((m) => m.t === 'throw' && m.from === bot));
+  assert.ok(a.log.filter((m) => m.t === 'throw').every((m) => m.from === a.state.me || m.to === a.state.me));
 });

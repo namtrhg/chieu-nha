@@ -1,6 +1,6 @@
 import * as view from './scene.js';
 import * as sound from './sound.js';
-import { QUICK, chatSound, handSound, moveSounds, resultSound } from '/shared/fun.js';
+import { QUICK, THROWS, chatSound, handSound, moveSounds, quip, resultSound, titles } from '/shared/fun.js';
 import { GAMES, NOTES, STAKES, MAX_BET, MAX_CARDS, MAX_DOORS, PLAYER_MIN, DEALER_MIN, rankOf, suitOf } from '/shared/rules.js';
 import { beats, combo, moves, suggest } from '/shared/tienlen.js';
 
@@ -77,7 +77,8 @@ function receive(m) {
   } else if (m.t === 'state') onState(m);
   else if (m.t === 'book') { book = m; if ($('book').open) renderBook(); }
   else if (m.t === 'chat') onChat(m);
-  else if (m.t === 'notice') { toast(m.text); if (m.fx) sound.play(m.fx); }
+  else if (m.t === 'notice') onNotice(m);
+  else if (m.t === 'throw') view.toss(m.from, m.to, m.item);
   else if (m.t === 'error') {
     if (m.gone) { session = null; toLobby(state ? m.text : ''); }
     else { lobbyError(m.text); const s = ws; ws = null; s?.close(); }
@@ -92,6 +93,7 @@ function toLobby(error = '') {
   const s = ws; ws = null; s?.close();
   $('offline').hidden = true;
   $('chat').hidden = true;
+  closeToss();
   $('chatLog').replaceChildren();
   $('labels').replaceChildren(); tags.clear();
   $('banner').className = '';
@@ -147,7 +149,7 @@ function onState(s) {
     const left = me().hands[0]?.cards ?? [];
     for (const c of selected) if (!left.includes(c)) selected.delete(c);
   } else selected.clear();
-  moveSounds(prev, s).forEach(sound.play);
+  moveSounds(prev, s).forEach((name) => sound.play(name));
   view.setSelected(selected);
   view.sync(s);
   hearHands();
@@ -158,6 +160,8 @@ function onState(s) {
   renderTags();
   renderHud();
   renderMenu();
+  if (tossAt && !s.players.some((p) => p.id === tossAt && !p.left)) closeToss();
+  if (!localStorage.getItem('tossTip') && s.players.length > 1 && s.phase === 'betting') { localStorage.setItem('tossTip', '1'); toast('Chạm vào người khác để ném dép, ném cà chua', 4500); }
 }
 function setFocus(k) {
   clearTimeout(focusTimer); focusTimer = null;
@@ -207,9 +211,11 @@ function showBanner() {
     const verb = state.game === 'bacay' ? 'cầm chương' : 'làm cái';
     b.append(document.createElement('br'), el('span', '', state.nextBankerId === state.me ? `Bạn ${verb} ván sau` : `${nameOf(state.nextBankerId)} ${verb} ván sau`));
   }
+  const stake = m.bet || Math.min(...state.players.filter((p) => p.inRound && p.bet).map((p) => p.bet));
+  b.append(el('em', '', quip(m.delta, stake)));
   b.className = 'on';
   const fx = resultSound(state);
-  setTimeout(() => { sound.play(fx); if (m.delta > 0) navigator.vibrate?.([40, 60, 40]); }, 1000 * (1 + view.dealLeft()));
+  setTimeout(() => { sound.play(fx); if (m.delta > 0) view.confetti(m.delta >= 3 * stake ? 220 : 80); if (m.delta > 0) navigator.vibrate?.([40, 60, 40]); }, 1000 * (1 + view.dealLeft()));
 }
 
 const lockKey = () => { const m = me(); return `${state.round}${state.phase}|${m.hands.map((h) => [h.count, h.shown, h.done])}|${m.bet}|${m.inRound}|${state.tl?.turn}|${state.tl?.trick?.cards}`; };
@@ -292,6 +298,35 @@ function tienLenItems(items, btn) {
   }
 }
 
+// ---------- mời bạn ----------
+/** Đang mở bằng localhost thì bạn bè không vào được: thay bằng địa chỉ mạng LAN. */
+function inviteUrl() {
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  return `${local && lan ? lan : location.origin}/?ban=${state.code}`;
+}
+async function copyInvite() {
+  const url = inviteUrl();
+  try { await navigator.clipboard.writeText(url); toast('Đã sao chép link, dán gửi cho bạn bè nhé'); return true; }
+  catch { prompt('Sao chép link này gửi bạn bè:', url); return false; }
+}
+function inviteBox(url, primary) {
+  const box = el('div', 'invite'), copy = el('button', primary ? 'primary' : '', 'Sao chép link mời');
+  copy.type = 'button';
+  copy.onclick = async () => {
+    if (!await copyInvite()) return;
+    copy.textContent = 'Đã sao chép';
+    setTimeout(() => { copy.textContent = 'Sao chép link mời'; }, 2000);
+  };
+  box.append(el('div', 'url', url.replace(/^https?:\/\//, '')), copy);
+  if (navigator.share) {
+    const share = el('button', '', 'Gửi cho bạn bè');
+    share.type = 'button';
+    share.onclick = () => navigator.share({ title: 'Chiếu Nhà', text: `Vào chơi bài với mình, mã bàn ${state.code}`, url }).catch(() => {}); // bấm huỷ thì thôi
+    box.append(share);
+  }
+  return box;
+}
+
 let actionKey = '';
 function renderHud() {
   const s = state, m = me(), boss = s.bankerId === s.me;
@@ -300,6 +335,8 @@ function renderHud() {
 
   const info = $('meInfo');
   info.replaceChildren(el('b', '', m.name), ' ', el('span', `coin ${tone(m.net)}`, signedShort(m.net)));
+  const title = badge(m, titles(s.players));
+  if (title) info.append(' ', el('span', `badge ${title[1]}`, title[0]));
   if (boss && s.phase !== 'waiting') info.append(' ', el('span', 'role', role()));
   if (m.bet && s.phase !== 'waiting') info.append(' ', el('span', '', `cược ${betText(m)}`));
 
@@ -318,6 +355,7 @@ function renderHud() {
     fn: () => { setFocus(k); renderHud(); },
   })) });
   if (s.phase === 'waiting') {
+    items.push({ invite: inviteUrl(), primary: s.players.length < 2 });
     if (tienlen) items.push({ hint: `Mức cược ${full(s.nextStake)}` });
     if (tienlen && s.hostId === s.me) items.push({ name: 'Mức cược', picks: stakePicks() });
     if (s.hostId === s.me) btn('Thêm máy', () => send({ t: 'addBot' }), { off: s.players.length >= 8 });
@@ -359,6 +397,7 @@ function renderHud() {
   if (key === actionKey) return;
   actionKey = key;
   $('actions').replaceChildren(...items.map((it) => {
+    if (it.invite) return inviteBox(it.invite, it.primary);
     if (it.hint) return el('div', 'hint', it.hint);
     if (it.picks) return picks(it.picks, it.name);
     if (it.sum) { const d = el('div', 'sum', it.sum); if (it.sub) d.append(el('small', '', it.sub)); return d; }
@@ -431,8 +470,13 @@ $('addBot').onclick = () => send({ t: 'addBot' });
 $('removeBot').onclick = () => send({ t: 'removeBot' });
 
 const tags = new Map();
+/** Danh hiệu cạnh tên: chuỗi thắng thua trước, rồi tới trùm bàn và người lỗ nhất. */
+function badge(p, { rich, broke }) {
+  if (Math.abs(p.streak) >= 3) return [p.streak > 0 ? `Đỏ ${p.streak} ván` : `Đen ${-p.streak} ván`, p.streak > 0 ? 'hot' : 'cold'];
+  return p.id === rich ? ['Trùm bàn', 'hot'] : p.id === broke ? ['Chúa Chổm', 'cold'] : null;
+}
 function renderTags() {
-  const alive = new Set();
+  const alive = new Set(), top = titles(state.players);
   for (const p of state.players) {
     if (p.id === state.me) continue;
     alive.add(p.id);
@@ -440,6 +484,9 @@ function renderTags() {
     if (!t) {
       const root = el('div', 'tag');
       t = { root, box: el('div', 'in'), bubble: el('div', 'bubble') };
+      t.box.setAttribute('role', 'button'); t.box.tabIndex = 0; t.box.title = 'Chạm để ném đồ';
+      t.box.onclick = (e) => { if (!e.target.closest('button')) openToss(p.id); };
+      t.box.onkeydown = (e) => { if (e.target === t.box && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openToss(p.id); } };
       root.append(t.bubble, t.box);
       $('labels').append(root);
       tags.set(p.id, t);
@@ -448,7 +495,8 @@ function renderTags() {
     t.root.className = `tag${boss ? ' banker' : ''}${tl?.turn === p.id ? ' turn' : ''}${p.online && !p.left ? '' : ' off'}`;
     const mine = state.phase === 'dealer' && state.bankerId === state.me ? me() : null;
     const canCheck = !!mine && p.inRound && p.hands.some((h) => !h.checked) && handOpen(mine.hands[0], 0) && GAMES.xidach.evaluate(mine.hands[0].cards).points >= DEALER_MIN;
-    const key = JSON.stringify([p, boss, state.phase, canCheck, tl && [tl.turn === p.id, tl.passed.includes(p.id), tl.places[p.id]]]);
+    const title = badge(p, top);
+    const key = JSON.stringify([p, title, boss, state.phase, canCheck, tl && [tl.turn === p.id, tl.passed.includes(p.id), tl.places[p.id]]]);
     if (t.key === key) continue; // giữ nguyên DOM để hiệu ứng không chạy lại
     t.key = key;
     t.top = 0; // đo lại ở khung hình sau
@@ -457,6 +505,7 @@ function renderTags() {
     line.append(el('span', `coin ${tone(p.net)}`, signedShort(p.net)));
     if (boss) line.append(' ', el('span', 'role', role()));
     t.box.append(line);
+    if (title) t.box.append(el('div', `badge ${title[1]}`, title[0]));
     if (p.left) t.box.append(el('div', '', 'Đã rời bàn'));
     else if (!p.online) t.box.append(el('div', '', 'Mất kết nối'));
     const many = p.hands.length > 1;
@@ -499,11 +548,16 @@ function onChat({ id, name, text }) {
   while (log.childElementCount > 60) log.firstChild.remove();
   log.scrollTop = log.scrollHeight;
   const fx = chatSound(text);
-  if (fx && performance.now() - chatFx > 700) { chatFx = performance.now(); sound.play(fx); } // bấm liên tục cũng không ồn
+  if (fx && performance.now() - chatFx > 700) { chatFx = performance.now(); sound.play(fx); if (fx === 'slam') view.slam(); } // bấm liên tục cũng không ồn
+  view.talk(id, fx === 'laugh');
   const b = id === state?.me ? $('myBubble') : tags.get(id)?.bubble;
   if (!b) return;
   b.textContent = text;
   b.classList.add('on');
+  if (id !== state?.me) { // người ngồi sát mép: đẩy bong bóng vào trong màn hình
+    const x = tags.get(id)?.root.getBoundingClientRect().left ?? 0, half = b.offsetWidth / 2 + 6;
+    b.style.left = `${Math.max(half, Math.min(innerWidth - half, x)) - x}px`;
+  }
   clearTimeout(b.timer);
   b.timer = setTimeout(() => b.classList.remove('on'), 4500);
 }
@@ -511,21 +565,88 @@ for (const q of QUICK) { const b = el('button', q.fx ? 'fx' : '', q.text); b.typ
 $('chatBtn').onclick = () => { $('chat').hidden = !$('chat').hidden; };
 $('chatForm').onsubmit = (e) => { e.preventDefault(); const i = $('chatInput'); if (i.value.trim()) send({ t: 'chat', text: i.value }); i.value = ''; };
 
+// ---------- ném đồ ----------
+let tossAt = null;
+function closeToss() { tossAt = null; $('toss').hidden = true; }
+function openToss(id) {
+  const p = state?.players.find((q) => q.id === id), t = tags.get(id);
+  if (!p || !t || p.left) return;
+  if (tossAt === id) return closeToss();
+  tossAt = id;
+  if (!$('tossItems').childElementCount) view.thumbs(Object.keys(THROWS)).forEach((pic, i) => {
+    const [kind, name] = Object.entries(THROWS)[i], b = el('button');
+    b.type = 'button';
+    b.append(pic, el('span', '', name));
+    b.onclick = () => {
+      send({ t: 'throw', id: tossAt, item: kind });
+      const all = [...$('tossItems').children];
+      all.forEach((x) => { x.disabled = true; });
+      setTimeout(() => all.forEach((x) => { x.disabled = false; }), 850);
+    };
+    $('tossItems').append(b);
+  });
+  $('tossTitle').textContent = `Ném gì vào ${p.name}?`;
+  $('toss').hidden = false;
+  const box = t.box.getBoundingClientRect(), own = $('toss').getBoundingClientRect();
+  $('toss').style.left = `${Math.max(8, Math.min(innerWidth - own.width - 8, box.left + box.width / 2 - own.width / 2))}px`;
+  // đừng che mặt người bị ném: đặt trên nhãn, chật quá thì xuống dưới nhân vật
+  const above = box.top - own.height - 8;
+  $('toss').style.top = `${above > 90 ? above : Math.min(innerHeight - own.height - 8, box.bottom + 84)}px`;
+}
+addEventListener('pointerdown', (e) => { if (tossAt && !e.target.closest('#toss, .tag')) closeToss(); }, { capture: true });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') closeToss(); });
+/** Chữ bật lên kiểu truyện tranh. */
+function word(text, x, y, big) {
+  const w = el('div', big ? 'word big' : 'word', text);
+  w.style.left = `${x}px`; w.style.top = `${y}px`;
+  $('words').append(w);
+  setTimeout(() => w.remove(), 1200);
+}
+/** Vết văng: thân méo có tua, vài giọt bắn ra và chảy xuống. */
+function splat({ stain, core }) {
+  const hex = (c) => `#${c.toString(16).padStart(6, '0')}`, R = (a, b) => (a + Math.random() * (b - a)).toFixed(1);
+  const n = 13, pts = Array.from({ length: n * 2 }, (_, i) => {
+    const a = i * Math.PI / n, r = i % 2 ? +R(42, 50) : +R(58, 92);
+    return [Math.sin(a) * r, Math.cos(a) * r];
+  });
+  const mid = (p, q) => `${((p[0] + q[0]) / 2).toFixed(1)} ${((p[1] + q[1]) / 2).toFixed(1)}`;
+  const d = pts.map((p, i) => `Q${p[0].toFixed(1)} ${p[1].toFixed(1)} ${mid(p, pts[(i + 1) % pts.length])}`).join('');
+  const drops = Array.from({ length: 7 }, () => { const a = Math.random() * 6.28, r = +R(82, 104); return `<circle cx="${(Math.sin(a) * r).toFixed(1)}" cy="${(Math.cos(a) * r).toFixed(1)}" r="${R(2.5, 7)}"/>`; }).join('');
+  const drips = [-26, 4, 30].map((x) => `<rect x="${x}" y="20" width="${R(8, 13)}" height="${R(50, 100)}" rx="6"/>`).join('');
+  return `<svg viewBox="-125 -125 250 250"><g fill="${hex(stain)}"><path d="M${mid(pts.at(-1), pts[0])}${d}Z"/>${drops}${drips}</g><ellipse cx="4" cy="4" rx="27" ry="25" fill="${hex(core)}"/><ellipse cx="-6" cy="-6" rx="7" ry="4" fill="#fff" opacity=".6" transform="rotate(-35 -6 -6)"/></svg>`;
+}
+function onHit(id, h) {
+  if (id === state?.me) {
+    word(h.word, innerWidth / 2, innerHeight * .42, true);
+    navigator.vibrate?.(80);
+    if (h.stain == null) return;
+    const s = el('div', 'stain');
+    s.innerHTML = splat(h);
+    s.style.left = `${25 + Math.random() * 50}%`; s.style.top = `${24 + Math.random() * 22}%`;
+    $('words').append(s);
+    setTimeout(() => s.remove(), 1500);
+  } else {
+    const r = tags.get(id)?.box.getBoundingClientRect();
+    if (r) word(h.word, r.left + r.width / 2, r.bottom + 34);
+  }
+}
+
 // ---------- linh tinh ----------
+function onNotice(m) {
+  const show = () => { toast(m.text); if (m.fx) sound.play(m.fx); if (m.say) sound.say(m.text); };
+  if (m.fx === 'chop') { view.shake(1); word('CHẶT!', innerWidth / 2, innerHeight * .4, true); navigator.vibrate?.([60, 40, 120]); }
+  if (!m.late) return show();
+  const code = state?.code;
+  setTimeout(() => { if (state && state.code === code) show(); }, 1000 * (2.6 + view.dealLeft())); // sau tiếng thắng thua
+}
 let toastTimer;
-function toast(text) {
+function toast(text, ms = 2800) {
   $('toast').textContent = text;
   $('toast').classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.remove('on'), 2800);
+  toastTimer = setTimeout(() => $('toast').classList.remove('on'), ms);
 }
-$('copyBtn').onclick = async () => {
-  // Đang mở bằng localhost thì bạn bè không vào được: thay bằng địa chỉ mạng LAN.
-  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
-  const url = `${local && lan ? lan : location.origin}/?ban=${state.code}`;
-  try { await navigator.clipboard.writeText(url); toast('Đã chép link mời, gửi cho bạn bè nhé'); }
-  catch { prompt('Chép link này gửi bạn bè:', url); }
-};
+$('copyBtn').onclick = copyInvite;
 const paintSound = () => { $('soundBtn').textContent = `Tiếng: ${sound.enabled ? 'bật' : 'tắt'}`; $('soundBtn').setAttribute('aria-pressed', sound.enabled); };
 // Điện thoại khoá màn hình hay chuyển app: vào lại ngay khi mở ra
 async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* không bắt buộc */ } }
@@ -540,11 +661,20 @@ document.addEventListener('visibilitychange', () => {
     old?.close();
   }
 });
+const paintMore = () => {
+  $('musicBtn').textContent = `Nhạc nền: ${sound.musicOn ? 'bật' : 'tắt'}`; $('musicBtn').setAttribute('aria-pressed', sound.musicOn);
+  $('mcBtn').textContent = `MC đọc: ${sound.mcOn ? 'bật' : 'tắt'}`; $('mcBtn').setAttribute('aria-pressed', sound.mcOn);
+  $('mcBtn').hidden = !sound.hasMc(); // máy không có giọng tiếng Việt thì thôi
+};
+$('musicBtn').onclick = () => { sound.toggleMusic(); paintMore(); };
+$('mcBtn').onclick = () => { if (sound.toggleMc()) sound.say('Xin chào cả bàn!'); paintMore(); };
+sound.onVoices(paintMore);
+paintMore();
 $('soundBtn').onclick = () => { sound.toggle(); paintSound(); };
 paintSound();
 document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => $(b.dataset.open).showModal(); });
 
-view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard });
+view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard, onPoke: openToss, onHit });
 await Promise.race([
   Promise.all([document.fonts.load('700 58px Phudu', 'AJQK0123456789'), document.fonts.ready]),
   new Promise((r) => setTimeout(r, 2500)),
@@ -564,6 +694,7 @@ view.start(() => {
     const urgent = f < .25 && state.phase !== 'result';
     $('timer').classList.toggle('urgent', urgent);
     if (urgent) nag();
-  }
+    sound.setHurry(urgent);
+  } else sound.setHurry(false);
 });
 if (session) connect({ t: 'resume', ...session });

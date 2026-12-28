@@ -1,9 +1,14 @@
 // Tiếng thu thật nằm ở sfx/; còn lại tổng hợp bằng WebAudio, cũng là tiếng dự phòng khi file chưa tải xong.
+import { makeMusic } from './music.js';
+
 let ctx = null, out = null;
+let bus = null; // đang phát lệch trái/phải thì tiếng đi qua đây
+const sink = () => bus || out;
 export let enabled = localStorage.getItem('sound') !== 'off';
 export function toggle() {
   enabled = !enabled;
   localStorage.setItem('sound', enabled ? 'on' : 'off');
+  if (!enabled) globalThis.speechSynthesis?.cancel();
   if (out) out.gain.value = enabled ? 1 : 0; // tắt là im ngay, kể cả tiếng đang kêu dở
   return enabled;
 }
@@ -16,7 +21,7 @@ function attach(c) {
   limit.threshold.value = -8; limit.ratio.value = 12;
   out.connect(limit).connect(ctx.destination);
 }
-addEventListener('pointerdown', () => { if (!ctx) { attach(new AudioContext()); loadFiles(); } ctx.resume(); }, { capture: true });
+addEventListener('pointerdown', () => { if (!ctx) { attach(new AudioContext()); loadFiles(); startMusic(); wakeVoice(); } ctx.resume(); }, { capture: true });
 
 /** Tiếng xì, vỗ, gõ: nhiễu trắng qua bộ lọc. */
 function noise(dur, freq, gain, at = 0, q = .8) {
@@ -24,7 +29,7 @@ function noise(dur, freq, gain, at = 0, q = .8) {
   for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
   const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = gain;
-  src.connect(f).connect(g).connect(out);
+  src.connect(f).connect(g).connect(sink());
   src.start(ctx.currentTime + at);
 }
 function tone(freq, at, dur, gain, type = 'triangle') {
@@ -33,7 +38,7 @@ function tone(freq, at, dur, gain, type = 'triangle') {
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(gain, t + .01);
   g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-  o.connect(g).connect(out);
+  o.connect(g).connect(sink());
   o.start(t); o.stop(t + dur);
 }
 /** Tiếng trượt cao độ qua các mốc [giây, Hz]; `wobble` = [Hz, độ rung], `formant` = các dải cộng hưởng giống miệng, mũi. */
@@ -57,7 +62,7 @@ function slide(points, { at = 0, gain = .15, type = 'sawtooth', wobble, formant,
     f.type = formant ? 'bandpass' : 'lowpass'; f.frequency.value = freq; f.Q.value = formant ? 5 : .7;
     o.connect(f).connect(g);
   }
-  g.connect(out);
+  g.connect(sink());
   o.start(t); o.stop(t + dur);
 }
 
@@ -83,8 +88,9 @@ const loadFiles = () => loading ??= Promise.all(Object.values(FILES).flat().map(
 function sample([file, gain, max = Infinity]) {
   const src = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime;
   src.buffer = buffers.get(file);
+  src.playbackRate.value = some(.95, 1.06); // nghe hoài một file cũng đỡ chán
   g.gain.value = gain;
-  src.connect(g).connect(out);
+  src.connect(g).connect(sink());
   src.start(t);
   if (src.buffer.duration > max) { // nhỏ dần rồi tắt
     g.gain.setValueAtTime(gain, t + max - 1);
@@ -158,14 +164,80 @@ const SOUNDS = {
   squeak: () => slide([[0, 900], [.06, 1500], [.16, 1000]], { gain: .1, type: 'sine' }),
   /** Còi trượt: sắp hết bài. */
   whistle: () => slide([[0, 500], [.35, 1900]], { gain: .12, type: 'sine', wobble: [9, 25] }),
+
+  // ---------- ném đồ ----------
+  /** Đồ bay vèo qua. */
+  whoosh: () => { noise(.3, 900, .5, 0, 1.2); slide([[0, 300], [.18, 700], [.32, 380]], { gain: .05, type: 'sine' }); },
+  /** Dép vả cái chát. */
+  slap: () => { noise(.07, 1900, 3.2); noise(.12, 700, 2.2); tone(190, 0, .14, .32, 'sine'); },
+  /** Cà chua nát bét. */
+  splat: () => { noise(.09, 500, 1.5); noise(.35, 1300, .5, .05, 2); slide([[0, 380], [.08, 120], [.22, 70]], { gain: .3, type: 'sine' }); },
+  /** Trứng vỡ rồi chảy. */
+  crack: () => { noise(.03, 3800, 1.2); noise(.04, 2600, 1, .04); slide([[0, 260], [.12, 480], [.3, 140]], { at: .08, gain: .16, type: 'sine', wobble: [30, 60] }); },
+  /** Hôn cái chụt. */
+  kiss: () => { slide([[0, 700], [.09, 1700], [.13, 2300]], { gain: .16, type: 'sine' }); noise(.04, 2600, .7, .13); tone(1175, .2, .5, .07, 'sine'); tone(1568, .28, .6, .07, 'sine'); },
+  /** Cụng ly. */
+  clink: () => { for (const [f, g] of [[2100, .13], [3350, .09], [4720, .06]]) { tone(f, 0, .7, g, 'sine'); tone(f * 1.04, .09, .6, g * .6, 'sine'); } noise(.03, 5000, .4); },
+  /** Đập bàn cái rầm, ly chén rung theo. */
+  slam: () => { slide([[0, 170], [.08, 70], [.35, 45]], { gain: .27, type: 'sine' }); noise(.12, 320, 1.5); for (let i = 0; i < 5; i++) tone(some(2200, 3600), .08 + i * .055, .1, .035, 'sine'); },
 };
 export const NAMES = Object.keys(SOUNDS);
 
 const lastAt = {};
-export function play(name) {
+/** pan: -1 bên trái, 1 bên phải. */
+export function play(name, pan = 0) {
   if (!enabled || !ctx || ctx.state !== 'running' || ctx.currentTime - (lastAt[name] ?? -1) < .04) return;
   lastAt[name] = ctx.currentTime;
+  if (pan) { bus = ctx.createStereoPanner(); bus.pan.value = pan; bus.connect(out); }
   voice(name);
+  bus = null;
+}
+
+// ---------- nhạc nền ----------
+const MUSIC = .4;
+export let musicOn = localStorage.getItem('music') !== 'off';
+export let hurry = false;
+export const setHurry = (v) => { hurry = v; };
+let tune = null, tuneGain = null;
+const musicLevel = (v) => tuneGain?.gain.setTargetAtTime(v, ctx.currentTime, .15);
+function startMusic() {
+  tuneGain = ctx.createGain();
+  tuneGain.gain.value = musicOn ? MUSIC : 0;
+  tuneGain.connect(out);
+  tune = makeMusic(ctx, tuneGain);
+  setInterval(() => { if (musicOn && enabled && !document.hidden && ctx.state === 'running') tune.fill(ctx.currentTime + .8, hurry); }, 250);
+}
+export function toggleMusic() {
+  musicOn = !musicOn;
+  localStorage.setItem('music', musicOn ? 'on' : 'off');
+  musicLevel(musicOn ? MUSIC : 0);
+  return musicOn;
+}
+
+// ---------- MC: giọng tiếng Việt có sẵn trong máy ----------
+export let mcOn = localStorage.getItem('mc') !== 'off';
+const synth = globalThis.speechSynthesis;
+// chỉ dùng giọng nằm trong máy, không gửi chữ (có tên người chơi) đi đâu
+const viVoice = () => synth?.getVoices().find((v) => /^vi/i.test(v.lang) && v.localService);
+export const hasMc = () => !!viVoice();
+export const onVoices = (fn) => synth?.addEventListener?.('voiceschanged', fn);
+/** iPhone chỉ cho nói nếu lần đầu gọi ngay trong lúc chạm. */
+function wakeVoice() { if (viVoice()) synth.speak(new SpeechSynthesisUtterance('')); }
+export function toggleMc() {
+  mcOn = !mcOn;
+  localStorage.setItem('mc', mcOn ? 'on' : 'off');
+  if (!mcOn) synth?.cancel();
+  return mcOn;
+}
+export function say(text) {
+  const v = enabled && mcOn && ctx && !document.hidden && viVoice();
+  if (!v) return;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = v; u.lang = v.lang; u.rate = 1.12; u.pitch = some(.8, 1.5); // mỗi câu một giọng cho vui
+  u.onstart = () => musicLevel(musicOn ? MUSIC * .3 : 0);
+  u.onend = u.onerror = () => musicLevel(musicOn ? MUSIC : 0);
+  synth.speak(u);
 }
 
 /** Để kiểm tra: dựng một tiếng ra mảng mẫu, không phát loa. */
@@ -173,7 +245,7 @@ export async function render(name, seconds = 3) {
   const old = [ctx, out], c = new OfflineAudioContext(1, 44100 * seconds, 44100);
   attach(c); out.gain.value = 1;
   await loadFiles();
-  voice(name);
+  if (name === 'music') { const g = ctx.createGain(); g.gain.value = MUSIC; g.connect(out); makeMusic(ctx, g).fill(seconds); } else voice(name);
   [ctx, out] = old;
   return (await c.startRendering()).getChannelData(0);
 }

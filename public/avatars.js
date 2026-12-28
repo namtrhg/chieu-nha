@@ -77,19 +77,65 @@ export function makeAvatar(look) {
     const brim = mesh(new THREE.CylinderGeometry(.68, .7, .05, 40), mat(0x4b6238), 0, .1, 0);
     head.add(helmet, brim);
   }
+  // vết cà chua, trứng dính trên mặt
+  const stain = new THREE.Group(), goo = mat(0xffffff, { roughness: .25 });
+  for (const [x, y, r] of [[0, .12, .17], [.15, .02, .09], [-.14, .06, .11], [.04, -.09, .07], [-.06, .25, .08]]) {
+    const b = mesh(new THREE.SphereGeometry(r, 14, 10), goo, x, y, -.4 + (x * x + y * y) * 1.1);
+    b.scale.z = .35;
+    stain.add(b);
+  }
+  stain.visible = false;
+  // trùm bàn đội vương miện, người lỗ nhất có mây mưa trên đầu
+  const up = L.hat === 'non' || L.hat === 'bun' ? .78 : L.hat === 'coi' ? .6 : .52;
+  const crown = new THREE.Group(), gold = mat(0xf0b83c, { metalness: .8, roughness: .25, side: THREE.DoubleSide });
+  crown.add(mesh(new THREE.CylinderGeometry(.25, .22, .13, 24, 1, true), gold));
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    crown.add(mesh(new THREE.ConeGeometry(.07, .17, 4), gold, Math.sin(a) * .24, .13, Math.cos(a) * .24), mesh(new THREE.SphereGeometry(.03, 8, 6), mat(0xd23a2a), Math.sin(a) * .25, .01, Math.cos(a) * .25));
+  }
+  crown.position.y = up;
+  const cloud = new THREE.Group(), grey = mat(0x8296a0, { roughness: 1 }), rain = mat(0x9fd3ea, { emissive: 0x3a6f88 }), drops = [];
+  for (const [x, y, r] of [[0, .05, .24], [.25, 0, .18], [-.25, 0, .18], [.1, .12, .17]]) cloud.add(mesh(new THREE.SphereGeometry(r, 16, 12), grey, x, y, 0));
+  for (let i = 0; i < 6; i++) { const d = mesh(new THREE.CapsuleGeometry(.012, .08, 2, 6), rain, -.3 + i * .12, 0, (i % 2) * .16 - .08); drops.push(d); cloud.add(d); }
+  cloud.position.y = up + .42;
+  crown.visible = cloud.visible = false;
+  head.add(stain, crown, cloud);
   head.position.y = 1.42;
   body.add(head);
   root.add(body, mesh(new THREE.CylinderGeometry(.5, .42, .5, 24), mat(0x5d2e18), 0, -.3, 0));
   root.scale.setScalar(1.05);
 
   const phase = look * 1.7;
-  let mood = 0, moodUntil = 0;
+  let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9;
   return {
     root,
+    top: 2.3, // chỗ đặt nhãn tên
+    setTitle(v) {
+      crown.visible = v === 'rich'; cloud.visible = v === 'broke';
+      this.top = v === 'broke' ? 3 : v === 'rich' ? 2.72 : 2.3;
+    },
+    /** Trúng đồ: ngả ra sau; stainColor thì dính lên mặt. */
+    hit(power, stainColor) {
+      hitAt = now; hitPower = power;
+      if (stainColor != null) { goo.color.set(stainColor); stainUntil = now + 4; }
+    },
+    toss() { throwAt = now; },
+    talk(laugh) { talkUntil = now + 1.6; if (laugh) laughUntil = now + 2; },
     react(v, now) { mood = v; moodUntil = now + 5; },
     update(t) {
+      now = t;
       const m = t < moodUntil ? mood : 0;
       body.position.y = m > 0 ? Math.abs(Math.sin(t * 7)) * .3 : 0;
+      if (t < laughUntil) body.position.y = Math.abs(Math.sin(t * 16)) * .09;
+      const h = t - hitAt, sway = h < 1.2 ? Math.sin(h * 13) * Math.exp(-h * 3.5) * hitPower : 0;
+      const w = t - throwAt, lean = w < .5 ? Math.sin(w / .5 * Math.PI) : 0;
+      body.rotation.set(sway * .55 - lean * .35, lean * .5, sway * .2);
+      const jaw = t < talkUntil ? 1 + Math.abs(Math.sin(t * 15)) * 1.6 : 1;
+      smile.scale.y = jaw;
+      stain.visible = t < stainUntil;
+      if (stain.visible) stain.position.y = -Math.max(0, 1.5 - (stainUntil - t)) * .1; // chảy xuống rồi hết
+      if (crown.visible) crown.rotation.y = t * .8;
+      if (cloud.visible) drops.forEach((d, i) => { d.position.y = -.12 - ((t * .9 + i * .37) % 1) * .42; });
       head.rotation.x = m < 0 ? -.4 : Math.sin(t * .9 + phase) * .05;
       head.rotation.y = Math.sin(t * .45 + phase) * .2;
       torso.scale.y = 1 + Math.sin(t * 1.8 + phase) * .015;

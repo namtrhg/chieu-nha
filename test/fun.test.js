@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { chatSound, handSound, moveSounds, resultSound, QUICK } from '../shared/fun.js';
+import { chatSound, handSound, mcLine, moveSounds, resultSound, titles, QUICK, THROWS } from '../shared/fun.js';
 
 // lá = chất * 13 + hạng - 1
 test('nặn xong: quắc thì xì hơi, bài đẹp thì reo', () => {
@@ -51,4 +51,29 @@ test('file tiếng: đủ mặt, không thừa', async () => {
   const have = (await readdir(new URL('../public/sfx/', import.meta.url))).filter((f) => f.endsWith('.mp3')).sort();
   assert.equal(used.length, 9);
   assert.deepEqual(used, have);
+});
+
+test('MC chỉ lên tiếng khi có chuyện', () => {
+  const q = (o) => ({ name: 'Nam', delta: 10000, bet: 10000, streak: 1, label: '5 điểm', ...o });
+  assert.equal(mcLine([q(), q({ delta: -10000, streak: -1 })]), null);
+  assert.match(mcLine([q({ streak: 4 })]), /Nam thắng 4 ván liền/);
+  assert.match(mcLine([q({ delta: -10000, streak: -3 })]), /Nam thua 3 ván liền/);
+  assert.match(mcLine([q(), q({ name: 'Tèo', delta: -30000, label: 'Bét, thối' })]), /^Tèo/);
+  assert.match(mcLine([q({ delta: 30000 })]), /^Nam/);
+});
+
+test('danh hiệu: lời nhất, lỗ nhất; bằng nhau hoặc chưa ăn thua thì thôi', () => {
+  assert.deepEqual(titles([{ id: 'a', net: 5 }, { id: 'b', net: -5 }, { id: 'c', net: 0 }]), { rich: 'a', broke: 'b' });
+  assert.deepEqual(titles([{ id: 'a', net: 0 }, { id: 'b', net: 0 }]), { rich: null, broke: null });
+  assert.deepEqual(titles([{ id: 'a', net: 5 }, { id: 'b', net: 5 }, { id: 'c', net: -10 }]), { rich: null, broke: 'c' });
+});
+
+test('món nào ném được cũng có hình và tiếng', async () => {
+  const props = await readFile(new URL('../public/props.js', import.meta.url), 'utf8');
+  const code = await readFile(new URL('../public/sound.js', import.meta.url), 'utf8');
+  for (const k of Object.keys(THROWS)) {
+    assert.match(props, new RegExp(`^  ${k}\\(g\\)`, 'm'));
+    const fx = props.match(new RegExp(`^  ${k}: .*sound: '(\\w+)'`, 'm'))?.[1];
+    assert.match(code, new RegExp(`^  ${fx}: \\(\\) =>`, 'm'));
+  }
 });

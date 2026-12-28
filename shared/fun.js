@@ -8,6 +8,7 @@ const pick = (list, rnd) => list[Math.floor(rnd() * list.length)];
 export const QUICK = [
   { text: 'Há há há!', fx: 'laugh' }, { text: 'Bủm!', fx: 'fart' }, { text: 'Te tò te…', fx: 'trombone' }, { text: 'Ụt ịt!', fx: 'oink' },
   { text: 'Cốc đầu nè!', fx: 'bonk' }, { text: 'Ba đùm chát!', fx: 'rimshot' }, { text: 'Hay lắm!', fx: 'cheer' }, { text: 'Im re vậy?', fx: 'crickets' },
+  { text: 'Đập bàn!', fx: 'slam' }, { text: 'Dzô dzô!', fx: 'clink' },
   { text: 'Nặn đi!' }, { text: 'Đen thôi, đỏ quên đi' }, { text: 'Nhanh lên nào' }, { text: 'Nhà cái run chưa?' },
 ];
 export const chatSound = (text) => QUICK.find((q) => q.text === text)?.fx;
@@ -49,4 +50,47 @@ export function resultSound(s, rnd = Math.random) {
   if (m.delta > 0) return big ? 'cheer' : pick(['win', 'win', 'rimshot'], rnd);
   if (/thối/.test(m.hands[0].label)) return 'oink';
   return big ? 'laugh' : pick(['trombone', 'trombone', 'fall', 'boing'], rnd);
+}
+
+// ---------- ném đồ, máy chọc ghẹo, MC ----------
+/** Đồ ném được; hình và tiếng nằm ở public/props.js. */
+export const THROWS = { dep: 'Dép', cachua: 'Cà chua', trung: 'Trứng', hoa: 'Hoa', bia: 'Bia' };
+
+const BOT_LINES = {
+  win: ['Ăn rồi, tối nay có phở!', 'Hay không bằng hên', 'Cho xin ít lộc nha', 'Dễ như ăn kẹo', 'Há há há!', 'Tiền về, tiền về!'],
+  lose: ['Ơ kìa…', 'Bài gì kỳ vậy trời', 'Thôi, mai ăn mì gói', 'Ván này nháp thôi', 'Ai mượn chia bài vậy?', 'Te tò te…', 'Đen như mực luôn'],
+  hit: ['Á đau!', 'Ai ném đó?', 'Mới gội đầu mà!', 'Chờ đó nha!', 'Trúng mắt tui rồi', 'Áo này mới mua đó!'],
+  love: ['Trời ơi, ngại quá', 'Cảm ơn nha!', 'Dzô dzô!', 'Thương quá đi'],
+  chopped: ['Heo của tui!', 'Trời ơi con heo!', 'Nuôi heo cả ván đó…', 'Ác quá vậy!'],
+};
+export const botLine = (mood, rnd = Math.random) => pick(BOT_LINES[mood], rnd);
+export const kindly = (item) => item === 'hoa' || item === 'bia';
+
+/** Câu MC đọc sau ván: chỉ khi có chuyện đáng nói. list: [{ name, delta, bet, streak, label }] */
+export function mcLine(list, rnd = Math.random) {
+  const by = (fn) => list.filter(fn).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))[0];
+  let p;
+  if ((p = by((q) => /thối/.test(q.label)))) return `${p.name} ${pick(['thối bài, cả bàn bịt mũi!', 'ôm hàng tới cuối, thối quá trời!'], rnd)}`;
+  if ((p = by((q) => /cóng/i.test(q.label)))) return `${p.name} cóng rồi, ai cho mượn cái mền!`;
+  if ((p = by((q) => q.streak >= 3))) return `${p.name} thắng ${p.streak} ván liền, ${pick(['ai cản nổi?', 'đỏ như son!', 'xin vía với!'], rnd)}`;
+  if ((p = by((q) => q.streak <= -3))) return `${p.name} thua ${-p.streak} ván liền, ${pick(['đen như mực!', 'coi chừng cháy túi!', 'mai ăn mì gói nha!'], rnd)}`;
+  if ((p = by((q) => q.delta > 0 && q.bet && q.delta >= 3 * q.bet))) return `${p.name} ${pick(['húp trọn ổ!', 'ăn đậm, khao cả bàn đi!'], rnd)}`;
+  return null;
+}
+
+/** Ai lời nhất, ai lỗ nhất theo sổ; bằng nhau thì chưa phong cho ai. */
+export function titles(players) {
+  const top = (dir) => {
+    const [a, b] = [...players].sort((x, y) => dir * (y.net - x.net));
+    return a && dir * a.net > 0 && a.net !== b?.net ? a.id : null;
+  };
+  return { rich: top(1), broke: top(-1) };
+}
+
+/** Câu cảm thán dưới số tiền ăn thua của mình. */
+export function quip(delta, bet, rnd = Math.random) {
+  if (!delta) return pick(['Huề cả làng', 'Phí công nặn'], rnd);
+  const big = bet && Math.abs(delta) >= 3 * bet;
+  if (delta > 0) return pick(big ? ['Húp trọn ổ!', 'Trúng mánh rồi!'] : ['Ngon ơ!', 'Có tiền ăn sáng', 'Lộc lá!'], rnd);
+  return pick(big ? ['Cháy túi!', 'Bay cái xe rồi!'] : ['Xui thôi, làm lại', 'Mất tô phở', 'Của đi thay người'], rnd);
 }

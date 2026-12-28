@@ -175,6 +175,7 @@ export function createGame({ times = {} } = {}) {
           const text = clean(m.text, 120);
           return text && room.chat(player, text);
         }
+        case 'throw': return room.toss(player, m.id, m.item);
         case 'leave': {
           const r = room, p = player;
           room = player = null;

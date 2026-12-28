@@ -3,6 +3,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GAMES, NOTES } from '/shared/rules.js';
 import { faceTexture, backTexture, drumTexture, floorTexture, glowTexture, noteTexture } from './textures.js';
 import { makeAvatar } from './avatars.js';
+import { makeProp, makeBits, HITS } from './props.js';
+import { titles } from '/shared/fun.js';
 
 const CW = .62, CH = .868;          // kích thước lá bài
 const TABLE_R = 3.4;
@@ -113,7 +115,7 @@ function faceMat(card) {
   return faceMats.get(card);
 }
 
-const qA = new THREE.Quaternion(), vA = new THREE.Vector3();
+const qA = new THREE.Quaternion(), vA = new THREE.Vector3(), vB = new THREE.Vector3();
 
 const flatGeo = new THREE.PlaneGeometry(CW, CH);
 
@@ -189,6 +191,7 @@ class Card {
     this.group.position.copy(this.pos);
     // nhấc lên khi lật và khi đang bay để không xuyên mặt bàn
     this.group.position.y += (Math.sin(e * Math.PI) * CW * .55 + Math.min(this.pos.distanceTo(this.tp) * .12, .4)) * this.scale;
+    if (hop > 0 && !this.inHand) this.group.position.y += Math.abs(Math.sin(hop * 9 + this.pos.x * 2)) * hop * .35;
     this.group.quaternion.copy(this.quat).multiply(qA.setFromAxisAngle(Y, Math.PI * (1 - e)));
     this.group.scale.setScalar(this.scale);
   }
@@ -215,6 +218,10 @@ function notesFor(amount, max = 10) {
   return out;
 }
 const flying = [];
+const bits = makeBits(scene, 260);
+const tossed = [];   // đồ đang bay
+let shaking = 0;     // còn rung bàn bao nhiêu
+let hop = 0;         // bài nảy lên khi đập bàn
 
 // ---------- trạng thái bàn ----------
 const seats = new Map(); // id -> { angle, avatar, stack, bet, counts }
@@ -231,7 +238,7 @@ let meId = null;
 let clock = 0;
 let mode = 'lobby';
 let lobbyCards = [];
-const hooks = { onPeel() {}, onTap() {}, sound() {} };
+const hooks = { onPeel() {}, onTap() {}, onPoke() {}, onHit() {}, sound() {} };
 
 const marker = add(new THREE.CylinderGeometry(.2, .2, .06, 40), new THREE.MeshStandardMaterial({ color: 0xe6ae45, metalness: .9, roughness: .25 }), 0, .03, 0);
 marker.visible = false;
@@ -404,6 +411,7 @@ export function showLobby() {
   roundKey = null; lastPhase = null; dealEnd = 0;
   for (const s of seats.values()) { s.avatar?.dispose(); s.stack.removeFromParent(); }
   seats.clear();
+  for (const f of tossed.splice(0)) f.m.removeFromParent();
   for (const c of [...cards.values(), ...leaving]) c.dispose();
   cards.clear(); leaving.clear();
   marker.visible = false;
@@ -458,6 +466,9 @@ export function sync(s) {
       });
     }
   }
+
+  const { rich, broke } = titles(s.players);
+  for (const [id, seat] of seats) seat.avatar?.setTitle(id === rich ? 'rich' : id === broke ? 'broke' : null);
 
   const holder = tienlen ? s.tl?.turn : s.bankerId; // đĩa vàng: nhà cái, hoặc người đến lượt
   marker.visible = seats.has(holder) && s.phase !== 'waiting';
@@ -532,6 +543,77 @@ export function celebrate(s) {
   }
 }
 
+// ---------- chọc ghẹo ----------
+const panOf = (id) => Math.sin(seats.get(id)?.angle ?? 0) * .7;
+const headOf = (id, out) => {
+  if (id === meId) return camera.localToWorld(out.set(0, -.12, -1.3)); // trúng mình là bay thẳng vào màn hình
+  return out.copy(polar(seats.get(id).angle, 4.1, .8));
+};
+/** Ném đồ từ người này sang người kia. */
+export function toss(from, to, kind) {
+  if (document.hidden || !seats.has(from) || !seats.has(to) || !HITS[kind]) return;
+  const m = makeProp(kind);
+  const a = polar(seats.get(from).angle, from === meId ? 3.3 : 3.9, .6);
+  m.position.copy(a);
+  m.scale.setScalar(1.5);
+  scene.add(m);
+  seats.get(from).avatar?.toss();
+  tossed.push({ m, a, to, kind, t: 0, spin: 7 + Math.random() * 6 });
+  hooks.sound('whoosh', panOf(from));
+}
+function updateTossed(dt) {
+  for (let i = tossed.length - 1; i >= 0; i--) {
+    const f = tossed[i];
+    f.t += dt / .7;
+    if (!seats.has(f.to)) { f.m.removeFromParent(); tossed.splice(i, 1); continue; }
+    headOf(f.to, vA);
+    if (f.t < 1) {
+      f.m.position.lerpVectors(f.a, vA, f.t);
+      f.m.position.y += Math.sin(f.t * Math.PI) * 1.5;
+      f.m.rotation.set(f.t * f.spin, f.t * 3, 0);
+      f.m.scale.setScalar(f.to === meId ? 1.5 - f.t * 1.1 : 1.5); // gần ống kính thì thu nhỏ cho khỏi che hết
+      continue;
+    }
+    f.m.removeFromParent();
+    tossed.splice(i, 1);
+    const h = HITS[f.kind], soft = f.kind === 'hoa' || f.kind === 'bia';
+    if (f.to !== meId && !calm) bits.burst(vA, h.bits, 26, { spread: 1.7, up: 2 });
+    if (f.to === meId && !soft) shake(.6);
+    seats.get(f.to).avatar?.hit(soft ? .25 : 1, h.stain);
+    hooks.sound(h.sound, panOf(f.to));
+    hooks.onHit(f.to, h);
+  }
+}
+export function shake(power = 1) { if (!calm) shaking = Math.max(shaking, power); }
+/** Đập bàn: bài nảy lên, màn hình rung. */
+export function slam() { if (!calm) hop = 1; shake(.8); }
+export function confetti(n) {
+  if (!calm) bits.burst(new THREE.Vector3(0, 5, 0), [0xe2ab48, 0xd8321f, 0x8fdc9a, 0xf6ead0, 0x6fbccf, 0xf58ba2], n, { spread: 2.4, up: 1.5, fall: 3, life: 3, wide: 3 });
+}
+export function talk(id, laugh) { seats.get(id)?.avatar?.talk(laugh); }
+/** Ảnh nhỏ của món đồ cho nút bấm: vẽ bằng chính mô hình 3D. */
+export function thumbs(kinds, size = 112) {
+  const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .1, 10), old = renderer.getPixelRatio();
+  s.add(new THREE.HemisphereLight(0xffffff, 0x886644, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 2);
+  sun.position.set(1, 2, 2);
+  s.add(sun);
+  s.background = new THREE.Color(0x12313a);
+  cam.position.set(0, .45, 1.55); cam.lookAt(0, 0, 0);
+  renderer.setPixelRatio(1); renderer.setSize(size, size, false);
+  const out = kinds.map((k) => {
+    const m = makeProp(k), c = document.createElement('canvas');
+    m.rotation.set(k === 'dep' ? .5 : .1, k === 'dep' ? .7 : -.3, k === 'hoa' ? -.5 : 0);
+    if (k === 'hoa') m.position.y = .08;
+    s.add(m); renderer.render(s, cam); s.remove(m);
+    c.width = c.height = size;
+    c.getContext('2d').drawImage(canvas, 0, 0);
+    return c;
+  });
+  renderer.setPixelRatio(old); resize();
+  return out;
+}
+
 // ---------- nặn bài ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane();
 let drag = null;
@@ -569,16 +651,27 @@ function pickFlat(e) {
   return mine.find((c) => { const p = pointOnCard(e, c); return p && Math.abs(p.x) < CW / 2 && Math.abs(p.y) < CH / 2; });
 }
 
+/** Nhân vật dưới ngón tay. */
+function pickHead(e) {
+  if (mode !== 'game') return null;
+  let best = null, near = 1;
+  eachHead((id, x, y, low) => { // khoảng cách tới trục thân, tính theo cỡ nhân vật trên màn hình
+    const d = Math.hypot(e.clientX - x, e.clientY - Math.min(low, Math.max(y, e.clientY))) / Math.max(34, (low - y) * .42);
+    if (d < near) { near = d; best = id; }
+  });
+  return best;
+}
 canvas.addEventListener('pointerdown', (e) => {
   const flat = pickFlat(e);
   if (flat) return hooks.onTap(flat.card);
   const hit = pick(e);
+  if (!hit && !drag) { const id = pickHead(e); if (id) hooks.onPoke(id); }
   if (!hit || drag) return;
   drag = { ...hit, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (!drag) { canvas.style.cursor = pick(e) ? 'grab' : pickFlat(e) ? 'pointer' : ''; return; }
+  if (!drag) { canvas.style.cursor = pick(e) ? 'grab' : pickFlat(e) || pickHead(e) ? 'pointer' : ''; return; }
   if (e.pointerId !== drag.id) return;
   const { c } = drag;
   if (!c.inHand) { drag = null; return; }
@@ -628,9 +721,11 @@ export function eachHead(fn) {
   for (const [id, seat] of seats) {
     if (!seat.avatar) continue;
     vA.copy(seat.avatar.root.position);
-    vA.y += 2.3;
+    vA.y += .3;
+    const low = (.5 - vB.copy(vA).project(camera).y * .5) * innerHeight;
+    vA.y += seat.avatar.top - .3;
     vA.project(camera);
-    fn(id, (vA.x * .5 + .5) * innerWidth, (.5 - vA.y * .5) * innerHeight);
+    fn(id, (vA.x * .5 + .5) * innerWidth, (.5 - vA.y * .5) * innerHeight, low);
   }
 }
 
@@ -663,6 +758,9 @@ export function start(onFrame) {
     camera.position.lerp(camTo, k);
     look.lerp(lookTo, k);
     camera.lookAt(look);
+    hop = Math.max(0, hop - dt * 1.6);
+    shaking = Math.max(0, shaking - dt * 1.8);
+    if (shaking > 0) { camera.rotation.z += Math.sin(clock * 55) * shaking * .022; camera.rotation.x += Math.sin(clock * 47) * shaking * .014; }
     camera.updateMatrixWorld();
 
     for (const seat of seats.values()) {
@@ -683,6 +781,8 @@ export function start(onFrame) {
     for (const c of lobbyCards) c.update(dt);
     for (const c of leaving) { c.update(dt); if (clock > c.dieAt) { c.dispose(); leaving.delete(c); } }
 
+    updateTossed(dt);
+    bits.update(dt, clock);
     for (let i = flying.length - 1; i >= 0; i--) {
       const f = flying[i];
       f.t += dt / .6;
