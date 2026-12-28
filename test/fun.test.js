@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { chatSound, handSound, mcLine, moveSounds, resultSound, titles, QUICK, THROWS } from '../shared/fun.js';
+import { chatSound, handSound, mcLine, moveSounds, resultSound, titles, punished, EMOTES, PUNISH, QUICK, THROWS } from '../shared/fun.js';
 
 // lá = chất * 13 + hạng - 1
 test('nặn xong: quắc thì xì hơi, bài đẹp thì reo', () => {
@@ -39,7 +39,7 @@ test('kết quả ván: tiếng theo ăn thua của mình', () => {
 test('tiếng nào được gọi cũng có trong sound.js', async () => {
   const code = await readFile(new URL('../public/sound.js', import.meta.url), 'utf8');
   const have = new Set([...code.matchAll(/^ {2}(\w+): \(\) =>/gm)].map((m) => m[1]));
-  const used = ['fart', 'cheer', 'oink', 'squeak', 'whistle', 'boing', 'crickets', 'laugh', 'win', 'rimshot', 'trombone', 'fall', 'chop', 'turn', 'chip', 'flip', 'deal', ...QUICK.map((q) => q.fx).filter(Boolean)];
+  const used = ['fart', 'cheer', 'oink', 'squeak', 'whistle', 'boing', 'crickets', 'laugh', 'win', 'rimshot', 'trombone', 'fall', 'chop', 'turn', 'chip', 'flip', 'deal', ...Object.values(EMOTES).map((e) => e.fx), 'slam', 'splat', ...QUICK.map((q) => q.fx).filter(Boolean)];
   for (const name of used) assert.ok(have.has(name), name);
   assert.equal(chatSound('Bủm!'), 'fart');
   assert.equal(chatSound('xin chào'), undefined);
@@ -66,6 +66,23 @@ test('danh hiệu: lời nhất, lỗ nhất; bằng nhau hoặc chưa ăn thua 
   assert.deepEqual(titles([{ id: 'a', net: 5 }, { id: 'b', net: -5 }, { id: 'c', net: 0 }]), { rich: 'a', broke: 'b' });
   assert.deepEqual(titles([{ id: 'a', net: 0 }, { id: 'b', net: 0 }]), { rich: null, broke: null });
   assert.deepEqual(titles([{ id: 'a', net: 5 }, { id: 'b', net: 5 }, { id: 'c', net: -10 }]), { rich: null, broke: 'c' });
+});
+
+test('phạt người thua đậm nhất, không lặp kiểu vừa mang', () => {
+  assert.equal(punished([{ id: 'a', delta: 0 }, { id: 'b', delta: 0 }]), null);
+  assert.equal(punished([]), null);
+  const list = [{ id: 'a', delta: 30 }, { id: 'b', delta: -10 }, { id: 'c', delta: -20, punish: 'muiheo' }];
+  for (let i = 0; i < 40; i++) {
+    const r = punished(list);
+    assert.equal(r.id, 'c');
+    assert.ok(Object.hasOwn(PUNISH, r.kind) && r.kind !== 'muiheo');
+  }
+});
+
+test('hình phạt và động tác nào cũng có trong avatars.js', async () => {
+  const code = await readFile(new URL('../public/avatars.js', import.meta.url), 'utf8');
+  for (const k of Object.keys(PUNISH)) assert.match(code, new RegExp(`marks\\.${k}\\.add`));
+  for (const k of Object.keys(EMOTES)) assert.match(code, new RegExp(`act === '${k}'`));
 });
 
 test('món nào ném được cũng có hình và tiếng', async () => {

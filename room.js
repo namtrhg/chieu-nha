@@ -1,23 +1,25 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { GAMES, NOTES, STAKES, validBet, nextBanker, canCheck, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS } from './shared/rules.js';
-import { TienLen, suggest } from './shared/tienlen.js';
-import { THROWS, REVENGE, botLine, kindly, mcLine } from './shared/fun.js';
+import { GAMES, NOTES, STAKES, validBet, nextBanker, canCheck, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS, MAX_PLAYERS } from './shared/rules.js';
+import { TienLen, dealSize, suggest } from './shared/tienlen.js';
+import { EMOTES, GANG, THROWS, REVENGE, botLine, kindly, mcLine, punished, smelly } from './shared/fun.js';
 
-export const MAX_PLAYERS = 8;
 const HISTORY = 200;
 // Tên máy kèm ngoại hình tương ứng trong public/avatars.js
-const BOTS = [['Cô Tấm', 2], ['Chú Cuội', 1], ['Bà Tám', 0], ['Anh Tèo', 3], ['Thị Nở', 4], ['Bác Ba Phi', 5], ['Cậu Vàng', 6], ['Chị Dậu', 7]];
+const BOTS = [['Cô Tấm', 2], ['Chú Cuội', 1], ['Bà Tám', 0], ['Anh Tèo', 3], ['Thị Nở', 4], ['Bác Ba Phi', 5], ['Cậu Vàng', 6], ['Chị Dậu', 7],
+  ['Chí Phèo', 8], ['Lão Hạc', 9], ['Xuân Tóc Đỏ', 10], ['Thằng Bờm', 11]];
 
 export const DEFAULT_TIMES = {
   bet: 25000, peek: 30000, play: 35000, dealer: 40000, turn: 25000, result: 9000,
   door: 15000, // xì dách: thêm giờ cho mỗi cửa từ cửa thứ hai
   check: 5000, // xì dách: thêm giờ cho cái với mỗi người phải xét từ người thứ hai
-  deal: 2500,  // tiến lên: chờ chia xong 13 lá mới tính giờ
+  deal: 2500,  // tiến lên: chờ chia xong mới tính giờ
   grace: 300000, // điện thoại hay khoá màn hình: giữ chỗ 5 phút
   botBet: [800, 3000], botShow: [5000, 12000], botAct: [1200, 2600], botFun: [900, 2200],
   undo: 3000,   // cả bàn đặt xong: chờ chừng này mới chia, để ai lỡ tay còn đổi cược
   rebet: 10000, // đổi cược sát giờ: lần đầu được ít nhất chừng này để đặt lại
   toss: 800, // mỗi người ném cách nhau ít nhất chừng này
+  gang: 5000, gangRest: 8000, // ném hội đồng: đủ người trong chừng này thì tính; một người nghỉ chừng này mới bị lần nữa
+  emote: 2500, // mỗi người làm động tác cách nhau ít nhất chừng này
 };
 const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', result: 'result' };
 const DEALT = ['peek', 'play', 'dealer', 'turn'];
@@ -54,7 +56,7 @@ export class Room {
     if (used.has(look)) look = [...Array(MAX_PLAYERS).keys()].find((i) => !used.has(i));
     const p = {
       id: randomUUID().slice(0, 8), token: randomUUID(), name, ws, bot, look,
-      left: false, graceTimer: null, sat: 0, place: 9, tossed: 0, ...this.blank(),
+      left: false, graceTimer: null, sat: 0, place: 9, tossed: 0, pelted: [], ganged: 0, emoted: 0, punish: null, ...this.blank(),
     };
     this.players.push(p);
     this.broadcast();
@@ -259,9 +261,10 @@ export class Room {
       const j = randomInt(i + 1);
       [this.deck[i], this.deck[j]] = [this.deck[j], this.deck[i]];
     }
+    const size = this.game === 'tienlen' ? dealSize(this.active.length) : this.rules.deal;
     for (const p of this.active) {
       p.hands = Array.from({ length: p.doors }, () => ({
-        cards: this.deck.splice(0, this.rules.deal), shown: false, done: false, checked: false, against: null, delta: 0,
+        cards: this.deck.splice(0, size), shown: false, done: false, checked: false, against: null, delta: 0,
       }));
     }
     if (this.game === 'tienlen') return this.dealTienLen();
@@ -386,7 +389,7 @@ export class Room {
   }
 
   // ---------- tiến lên ----------
-  /** Quá 4 người thì ngồi luân phiên: ai đợi lâu vào trước, ai về bét ván trước ra trước, máy nhường người. */
+  /** Quá 6 người thì ngồi luân phiên: ai đợi lâu vào trước, ai về bét ván trước ra trước, máy nhường người. */
   pickSeats(ready) {
     return [...ready].sort((a, b) => a.bot - b.bot || a.sat - b.sat || a.place - b.place).slice(0, this.rules.seats);
   }
@@ -498,6 +501,8 @@ export class Room {
 
   settle(next) {
     this.record(this.active);
+    const worst = punished(this.active.filter((p) => !p.left));
+    for (const p of this.players) p.punish = p.id === worst?.id ? worst.kind : null;
     this.setPhase('result', next);
     this.broadcast();
     this.sendBook();
@@ -540,10 +545,32 @@ export class Room {
     if (!q || q === p || !Object.hasOwn(THROWS, item) || Date.now() - p.tossed < this.times.toss) return;
     p.tossed = Date.now();
     for (const x of this.players) this.send(x, { t: 'throw', from: p.id, to: q.id, item });
+    this.gang(p, q, item);
     if (!q.bot || p.bot) return; // máy không đánh nhau với máy
+    const others = this.players.filter((x) => x.bot && x !== q && !x.left);
+    if (others.length >= GANG - 1 && randomInt(100) < 15) { // máy hùa theo người, ném cùng một mục tiêu
+      for (const x of others.sort(() => Math.random() - .5).slice(0, GANG - 1)) this.forFun(x, () => this.toss(x, q.id, item));
+    }
     const nice = kindly(item);
-    this.botSay(q, nice ? 'love' : item === 'cut' ? 'stink' : 'hit', .5);
+    this.botSay(q, nice ? 'love' : smelly(item) ? 'stink' : 'hit', .5);
     if (randomInt(100) < 55) this.forFun(q, () => this.toss(q, p.id, nice ? 'hoa' : REVENGE[randomInt(REVENGE.length)]));
+  }
+
+  /** Ném hội đồng: đủ người khác nhau cùng ném một người thì món cuối cùng rơi xuống, to gấp ba. */
+  gang(p, q, item) {
+    const now = Date.now();
+    q.pelted = q.pelted.filter((x) => x.id !== p.id && now - x.at < this.times.gang);
+    q.pelted.push({ id: p.id, at: now });
+    if (q.pelted.length < GANG || now - q.ganged < this.times.gangRest) return;
+    q.pelted = [];
+    q.ganged = now;
+    for (const x of this.players) this.send(x, { t: 'gang', to: q.id, item });
+  }
+
+  emote(p, kind) {
+    if (typeof kind !== 'string' || !Object.hasOwn(EMOTES, kind) || Date.now() - p.emoted < this.times.emote) return;
+    p.emoted = Date.now();
+    for (const x of this.players) this.send(x, { t: 'emote', id: p.id, kind });
   }
 
   /** Chuyện vui của máy, chạy riêng để qua ván mới cũng không bị huỷ. */
@@ -562,7 +589,8 @@ export class Room {
     const bots = this.active.filter((p) => p.bot && !p.left && p.delta);
     if (!bots.length) return;
     const bot = bots[randomInt(bots.length)];
-    this.botSay(bot, bot.delta > 0 ? 'win' : 'lose', .45);
+    if (randomInt(100) < 35) this.forFun(bot, () => this.emote(bot, (bot.delta > 0 ? ['mua', 'leu'] : ['khoc', 'lay', 'vo'])[randomInt(bot.delta > 0 ? 2 : 3)]));
+    else this.botSay(bot, bot.delta > 0 ? 'win' : 'lose', .6);
     const winner = this.active.find((p) => !p.bot && !p.left && p.delta > 0);
     if (bot.delta < 0 && winner && randomInt(100) < 25) this.forFun(bot, () => this.toss(bot, winner.id, REVENGE[randomInt(REVENGE.length)]));
   }
@@ -592,7 +620,7 @@ export class Room {
       hostId: this.host?.id, me: me.id,
       players: this.players.map((p) => ({
         id: p.id, name: p.name, bot: p.bot, look: p.look, bet: p.bet, doors: p.doors, net: this.book.get(p.id)?.net ?? 0, streak: this.book.get(p.id)?.streak ?? 0,
-        inRound: p.inRound, delta: p.delta, left: p.left, online: p.bot || !!p.ws,
+        inRound: p.inRound, delta: p.delta, left: p.left, punish: p.punish, online: p.bot || !!p.ws,
         hands: (p.hands || []).map((h) => ({
           shown: h.shown, done: h.done, checked: h.checked, against: h.against, delta: h.delta, count: h.cards.length,
           cards: h.shown || p === me ? h.cards : null,

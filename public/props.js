@@ -49,6 +49,92 @@ const BUILD = {
       part(g, new THREE.SphereGeometry(.02, 10, 8), black, x, .03, .182);
     }
   },
+  duahau(g) { // nửa quả bổ đôi, ruột quay ra trước
+    const half = new THREE.SphereGeometry(.24, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+    part(g, half, mat(0x2f7a34, { roughness: .4 })).rotation.x = -Math.PI / 2;
+    part(g, new THREE.CylinderGeometry(.24, .24, .012, 28), mat(0xe6f2c4), 0, 0, .004).rotation.x = Math.PI / 2;
+    part(g, new THREE.CylinderGeometry(.205, .205, .014, 28), mat(0xe8364a, { roughness: .35 }), 0, 0, .01).rotation.x = Math.PI / 2;
+    for (let i = 0; i < 7; i++) part(g, new THREE.SphereGeometry(.017, 8, 6), mat(0x1c120a), Math.sin(i * .898) * .12, Math.cos(i * .898) * .12, .018).scale.set(.8, 1.4, .5);
+  },
+  banhkem(g) {
+    part(g, new THREE.CylinderGeometry(.23, .21, .15, 28), mat(0xf7c6d2), 0, -.08, 0);
+    part(g, new THREE.CylinderGeometry(.235, .235, .05, 28), mat(0xfffaf0), 0, .01, 0);
+    for (let i = 0; i < 8; i++) part(g, new THREE.SphereGeometry(.05, 12, 8), mat(0xfffaf0), Math.sin(i * .785) * .18, .05, Math.cos(i * .785) * .18);
+    part(g, new THREE.SphereGeometry(.06, 14, 10), mat(0xd42030, { roughness: .2 }), 0, .09, 0);
+  },
+  saurieng(g) {
+    const skin = mat(0x9aa23a, { roughness: .8 }), up = new THREE.Vector3(0, 1, 0), n = 54;
+    part(g, new THREE.SphereGeometry(.19, 20, 14), skin).scale.y = 1.2;
+    const spike = new THREE.ConeGeometry(.035, .08, 5);
+    for (let i = 0; i < n; i++) { // gai rải đều trên mặt cầu
+      const y = 1 - (i + .5) * 2 / n, r = Math.sqrt(1 - y * y), a = i * 2.4, d = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
+      part(g, spike, skin, d.x * .21, d.y * .25, d.z * .21).quaternion.setFromUnitVectors(up, d);
+    }
+    part(g, new THREE.CylinderGeometry(.025, .035, .12, 8), mat(0x6b4a26), 0, .31, 0);
+  },
+  mamtom(g) { // hũ mắm nắp đỏ
+    part(g, new THREE.CylinderGeometry(.16, .15, .3, 24), mat(0x7d5673, { roughness: .2 }), 0, -.05, 0);
+    part(g, new THREE.CylinderGeometry(.163, .158, .13, 24), mat(0xf3e2b8), 0, -.05, 0);
+    part(g, new THREE.CylinderGeometry(.12, .14, .05, 24), mat(0x7d5673), 0, .12, 0);
+    part(g, new THREE.CylinderGeometry(.14, .14, .07, 24), mat(0xc8281e), 0, .18, 0);
+  },
+  ca(g) {
+    const blue = mat(0x5f9bb5, { roughness: .25 }), fin = mat(0x3f7389);
+    part(g, new THREE.SphereGeometry(.15, 24, 16), blue).scale.set(1.7, .95, .55);
+    const tail = part(g, new THREE.ConeGeometry(.14, .18, 4), fin, .3, 0, 0);
+    tail.rotation.z = Math.PI / 2; tail.scale.z = .3;
+    part(g, new THREE.ConeGeometry(.08, .13, 4), fin, .02, .16, 0).scale.z = .3;
+    for (const z of [-.065, .065]) {
+      part(g, new THREE.SphereGeometry(.032, 12, 8), mat(0xffffff), -.16, .04, z);
+      part(g, new THREE.SphereGeometry(.017, 8, 6), mat(0x1c120a), -.17, .04, z * 1.4);
+    }
+  },
+  ga(g) { // gà cao su
+    const skin = mat(0xf2c230, { roughness: .35 }), red = mat(0xd8321f);
+    part(g, new THREE.SphereGeometry(.14, 20, 14), skin, 0, -.1, 0).scale.y = 1.2;
+    part(g, new THREE.CylinderGeometry(.045, .07, .2, 14), skin, 0, .1, 0);
+    part(g, new THREE.SphereGeometry(.08, 16, 12), skin, 0, .22, 0);
+    for (const [x, y] of [[-.04, .29], [0, .31], [.04, .29]]) part(g, new THREE.SphereGeometry(.03, 10, 8), red, x, y, 0);
+    part(g, new THREE.ConeGeometry(.03, .09, 8), mat(0xf07a1c), 0, .21, .11).rotation.x = Math.PI / 2;
+    for (const s of [-1, 1]) {
+      part(g, new THREE.SphereGeometry(.016, 8, 6), mat(0x1c120a), s * .035, .245, .068);
+      part(g, new THREE.CylinderGeometry(.014, .014, .16, 8), mat(0xf07a1c), s * .06, -.31, 0);
+      const wing = part(g, new THREE.SphereGeometry(.07, 12, 8), skin, s * .15, -.08, 0);
+      wing.scale.set(.5, 1.3, .8); wing.rotation.z = s * .4;
+    }
+  },
+  chao(g) { // lòng chảo quay ra trước
+    const iron = mat(0x3d4348, { roughness: .35, metalness: .5 });
+    part(g, new THREE.CylinderGeometry(.2, .16, .06, 28), iron, 0, .08, 0).rotation.x = Math.PI / 2;
+    part(g, new THREE.TorusGeometry(.2, .016, 8, 28), mat(0x7b858c), 0, .08, .03);
+    part(g, new THREE.CylinderGeometry(.165, .165, .01, 28), mat(0x20262a), 0, .08, .03).rotation.x = Math.PI / 2;
+    part(g, new THREE.CylinderGeometry(.026, .032, .28, 10), mat(0x8a4f28), 0, -.24, 0);
+  },
+  gach(g) {
+    part(g, new THREE.BoxGeometry(.44, .2, .22), mat(0xb5492c, { roughness: .9 }));
+    for (const x of [-.12, 0, .12]) part(g, new THREE.CylinderGeometry(.035, .035, .01, 14), mat(0x5e2214), x, .1, 0);
+  },
+  bongnuoc(g) {
+    part(g, new THREE.SphereGeometry(.2, 24, 18), mat(0x2f9be0, { roughness: .1 }), 0, -.03, 0).scale.y = 1.12;
+    part(g, new THREE.ConeGeometry(.04, .07, 10), mat(0x1f79b8), 0, .21, 0);
+    part(g, new THREE.SphereGeometry(.035, 10, 8), mat(0xffffff), -.08, .08, .15).scale.y = 1.5;
+  },
+  giay(g) { // cuộn giấy vệ sinh
+    const paper = mat(0xf8f5ec, { roughness: .95 });
+    part(g, new THREE.CylinderGeometry(.18, .18, .26, 28), paper);
+    part(g, new THREE.CylinderGeometry(.065, .065, .264, 18), mat(0x8c6a45));
+    part(g, new THREE.BoxGeometry(.012, .26, .26), paper, .175, -.02, .12);
+  },
+  tim(g) {
+    const pink = mat(0xf0386b, { roughness: .25 }), s = new THREE.Shape();
+    s.moveTo(0, -.2); s.bezierCurveTo(-.3, 0, -.22, .22, -.1, .2); s.bezierCurveTo(-.03, .2, 0, .14, 0, .11);
+    s.bezierCurveTo(0, .14, .03, .2, .1, .2); s.bezierCurveTo(.22, .22, .3, 0, 0, -.2);
+    part(g, new THREE.ExtrudeGeometry(s, { depth: .06, bevelSize: .025, bevelThickness: .03, bevelSegments: 4 }), pink, 0, 0, -.03);
+  },
+  tien(g) { // cọc tiền buộc dây
+    for (let i = 0; i < 5; i++) part(g, new THREE.BoxGeometry(.46, .028, .23), mat(i % 2 ? 0x7fc4a0 : 0x4fa37c), (i % 2) * .012, -.06 + i * .03, 0);
+    part(g, new THREE.BoxGeometry(.09, .16, .245), mat(0xf3d36b), 0, 0, 0);
+  },
 };
 /** Màu mảnh văng, và màu vết dính trên mặt nếu có. */
 export const HITS = {
@@ -58,6 +144,18 @@ export const HITS = {
   hoa: { word: 'Chụt!', sound: 'kiss', bits: [0xe23a5c, 0xf58ba2, 0xffc2ce] },
   bia: { word: 'Dzô!', sound: 'clink', bits: [0xfff8e6, 0xf0a81e, 0xffd980] },
   cut: { word: 'Bẹt!', sound: 'poop', bits: [0x7a4a22, 0x96602f, 0x5a3416], stain: 0x7a4a22, core: 0x96602f },
+  duahau: { word: 'Bụp!', sound: 'melon', bits: [0xe8364a, 0x2f7a34, 0x1c120a], stain: 0xe8364a, core: 0xf77a86 },
+  banhkem: { word: 'Phẹt!', sound: 'splat', bits: [0xfffaf0, 0xf7c6d2, 0xd42030], stain: 0xfffaf0, core: 0xf7c6d2 },
+  saurieng: { word: 'Phập!', sound: 'spike', bits: [0x9aa23a, 0xf5dc6a, 0x6f7526] },
+  mamtom: { word: 'Ọe!', sound: 'stink', bits: [0x7d5673, 0x9b6f8f, 0xc8281e], stain: 0x7d5673, core: 0x9b6f8f },
+  ca: { word: 'Bẹp bẹp!', sound: 'fish', bits: [0x5f9bb5, 0xbfe0ea, 0x3f7389] },
+  ga: { word: 'Quéc!', sound: 'chicken', bits: [0xf2c230, 0xfff3c0, 0xd8321f] },
+  chao: { word: 'Boong!', sound: 'pan', bits: [0x7b858c, 0xf6ead0, 0xf6b52a] },
+  gach: { word: 'Cốp!', sound: 'brick', bits: [0xb5492c, 0xd06a48, 0x7c2f1b] },
+  bongnuoc: { word: 'Ùm!', sound: 'splash', bits: [0x2f9be0, 0x9ad7ff, 0xe6f6ff], stain: 0x6fc0f2, core: 0xc4e8ff },
+  giay: { word: 'Phạch!', sound: 'paper', bits: [0xf8f5ec, 0xffffff, 0xe4dfd0] },
+  tim: { word: 'Yêu!', sound: 'kiss', bits: [0xf0386b, 0xff8fb0, 0xffd0de] },
+  tien: { word: 'Lụm!', sound: 'cash', bits: [0x7fc4a0, 0x4fa37c, 0xf3d36b] },
 };
 const made = new Map();
 export function makeProp(kind) {

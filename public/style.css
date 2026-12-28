@@ -24,9 +24,11 @@ input { min-height: 44px; width: 100%; padding: 8px 12px; border-radius: 10px; b
 input::placeholder { color: #7d9995; }
 
 /* ---------- sảnh ---------- */
-#lobby { position: fixed; inset: 0; overflow: auto; display: none; flex-direction: column; justify-content: center; align-items: flex-start; padding: 24px clamp(20px, 7vw, 110px); pointer-events: none; }
+#lobby { position: fixed; inset: 0; overflow: auto; display: none; flex-direction: column; align-items: flex-start; padding: 24px clamp(20px, 7vw, 110px); pointer-events: none; }
 .in-lobby #lobby { display: flex; }
-#lobby > * { pointer-events: auto; }
+#lobby > * { pointer-events: auto; flex: none; }
+/* canh bằng margin chứ không bằng justify-content, để khi dài quá màn hình vẫn cuộn lên tới tên game */
+#lobby > :first-child { margin-top: auto; } #lobby > :last-child { margin-bottom: auto; }
 #lobby h1 { font: 700 clamp(56px, 9.5vw, 124px)/.95 var(--display); color: var(--gold); text-shadow: 0 4px 0 var(--lacquer); }
 .lead { max-width: 21em; margin: 10px 0 22px; font-size: 17px; text-shadow: 0 1px 8px var(--night); }
 #joinForm { width: min(340px, 100%); display: grid; gap: 10px; padding: 18px; border-radius: 16px; background: rgb(11 31 36 / .9); border: 1px solid var(--line); }
@@ -34,6 +36,19 @@ input::placeholder { color: #7d9995; }
 .codeRow { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; margin-top: 4px; }
 #code { text-transform: uppercase; letter-spacing: .14em; }
 #code::placeholder { letter-spacing: .14em; }
+#joinForm .check { display: flex; gap: 8px; align-items: center; min-height: 32px; color: inherit; cursor: pointer; }
+.check input { width: 20px; min-height: 20px; margin: 0; accent-color: var(--gold); }
+#rooms { width: min(340px, 100%); margin-top: 14px; padding: 14px 18px; border-radius: 16px; background: rgb(11 31 36 / .9); border: 1px solid var(--line); }
+#rooms h2 { font-size: 17px; margin: 0 0 6px; }
+#roomsNote { margin: 0; font-size: 14px; color: var(--muted); }
+#roomsNote:empty { display: none; }
+#roomList { list-style: none; margin: 0; padding: 0; }
+#roomList li { display: flex; gap: 10px; align-items: center; padding: 8px 0; }
+#roomList li + li { border-top: 1px solid var(--line); }
+#roomList div { flex: 1; min-width: 0; }
+#roomList b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#roomList small { display: block; color: var(--muted); font-size: 13px; }
+#roomList button { min-width: 62px; }
 #lobbyError { color: var(--lose); font-size: 14px; }
 #lobbyError:empty { display: none; }
 button.link { background: none; border: 0; padding: 8px 2px; margin-top: 8px; text-decoration: underline; text-underline-offset: 4px; }
@@ -66,6 +81,8 @@ footer button { pointer-events: auto; }
 .picks { width: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
 .picks.wrap { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); }
 .picks.wrap button, #actions .picks.wrap button { padding-inline: 3px; font-size: 13px; border-color: var(--gold-deep); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picks.dense { grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); }
+.picks.dense button, #actions .picks.dense button { font-size: 12px; } .picks.dense small { font-size: 11px; }
 .picks button, #actions .picks button { min-width: 0; min-height: 44px; padding: 4px 6px; font-size: 14px; line-height: 1.25; background: rgb(18 49 58 / .92); }
 .picks button[aria-pressed=true] { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); background: var(--lacquer); }
 .picks small { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
@@ -90,16 +107,23 @@ footer button { pointer-events: auto; }
 .tag .name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag .hand { font-weight: 700; white-space: nowrap; }
 .tag .late { animation: late .3s var(--late, 1s) backwards; }
+.crowd .tag { font-size: 11px; line-height: 1.25; max-width: 96px; }
+.crowd .tag .in { padding: 2px 6px; border-radius: 8px; }
+.crowd .tag .name { max-width: 72px; margin-inline: auto; }
+.crowd .badge { display: none; } /* đã có vương miện, mây mưa trên đầu */
 .tag button { pointer-events: auto; min-height: 36px; margin: 4px 0 2px; padding: 4px 16px; font-size: 14px; }
 @keyframes late { from { opacity: 0; } }
 .bubble { display: none; max-width: 230px; padding: 7px 12px; border-radius: 12px; background: var(--paper); color: #2b1a10; font-size: 14px; overflow-wrap: anywhere; }
 .bubble.on { display: block; }
-.tag .bubble { position: absolute; bottom: calc(100% + 0px); left: 0; translate: -50% 0; width: max-content; max-width: 170px; margin-bottom: 62px; }
+.tag .bubble { position: absolute; top: 0; left: 0; translate: -50% 0; width: max-content; max-width: 170px; }
+.tag:has(.bubble.on) { z-index: 1; }
 
-#chat { position: absolute; right: 12px; bottom: 74px; width: min(320px, calc(100vw - 24px)); padding: 12px; display: grid; gap: 10px; border-radius: 14px; background: rgb(11 31 36 / .96); border: 1px solid var(--line); }
+#chat { position: absolute; right: 12px; bottom: 74px; max-height: calc(100dvh - 84px); overflow: auto; width: min(320px, calc(100vw - 24px)); padding: 12px; display: grid; gap: 10px; border-radius: 14px; background: rgb(11 31 36 / .96); border: 1px solid var(--line); }
 #chatLog { max-height: 170px; overflow: auto; font-size: 14px; overflow-wrap: anywhere; }
 #chatLog:empty::before { content: 'Chưa ai nói gì.'; color: var(--muted); }
 #chatLog b { color: var(--gold); }
+#emotes { display: grid; grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); gap: 6px; }
+#emotes button { min-height: 38px; padding: 4px; font-size: 13px; border-color: var(--gold); }
 #quickChat { display: flex; flex-wrap: wrap; gap: 6px; }
 #quickChat button { min-height: 34px; padding: 4px 10px; font-size: 13px; }
 #quickChat .fx { border-color: var(--gold-deep); color: var(--gold); }
@@ -109,12 +133,16 @@ footer button { pointer-events: auto; }
 .badge { font-weight: 700; font-size: 11px; } .badge.hot { color: var(--gold); } .badge.cold { color: #9fd3ea; }
 #toss { position: fixed; z-index: 2; width: min(348px, calc(100vw - 16px)); padding: 10px; display: grid; gap: 8px; border-radius: 14px; background: var(--night-2); border: 1px solid var(--gold-deep); }
 #tossTitle { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#tossItems { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
-#tossItems button { min-width: 0; padding: 4px 0; display: grid; justify-items: center; font-size: 11px; white-space: nowrap; }
-@media (max-width: 359px) { #tossItems { grid-template-columns: repeat(3, 1fr); } }
+#tossItems { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+#tossItems button { min-width: 0; padding: 4px 0; display: grid; justify-items: center; font-size: 10px; white-space: nowrap; }
 #tossItems canvas { width: 42px; height: 42px; }
+@media (max-width: 359px) {
+  #tossItems { grid-template-columns: repeat(3, 1fr); }
+  #tossItems button { padding: 1px 0; min-height: 0; font-size: 11px; }
+  #tossItems canvas { width: 30px; height: 30px; }
+}
 #words { position: fixed; z-index: 3; inset: 0; overflow: hidden; pointer-events: none; }
-.word { position: absolute; translate: -50% -50%; font: 700 30px/1 var(--display); color: var(--gold); -webkit-text-stroke: 5px var(--lacquer); paint-order: stroke fill; animation: word 1.2s cubic-bezier(.2, 1.3, .4, 1) both; }
+.word { position: absolute; white-space: nowrap; translate: -50% -50%; font: 700 30px/1 var(--display); color: var(--gold); -webkit-text-stroke: 5px var(--lacquer); paint-order: stroke fill; animation: word 1.2s cubic-bezier(.2, 1.3, .4, 1) both; }
 .word.big { font-size: clamp(56px, 15vw, 110px); -webkit-text-stroke-width: 9px; }
 @keyframes word { 0% { opacity: 0; transform: scale(.3) rotate(-14deg); } 25%, 70% { opacity: 1; transform: scale(1) rotate(-6deg); } 100% { opacity: 0; transform: translateY(-24px) rotate(-6deg); } }
 .stain { position: absolute; width: min(70vw, 330px); margin: calc(min(70vw, 330px) / -2); animation: stain 1.6s ease-in both; }
@@ -158,22 +186,25 @@ dialog button { width: 100%; }
   header { gap: 6px; }
   header button { padding: 6px 9px; font-size: 13px; }
   .tag { font-size: 11px; max-width: 140px; } .tag .name { max-width: 88px; margin-inline: auto; } .tag .in { padding: 3px 7px; }
-  #lobby { justify-content: flex-end; }
+  #lobby > :last-child { margin-bottom: 0; }
   #toast { top: 116px; }
   #banner { top: 64%; }
 }
-@media (max-height: 640px) { #lobby { justify-content: flex-start; } #lobby h1 { font-size: 48px; } }
+@media (max-width: 340px) { header button { padding: 6px 7px; font-size: 12px; } }
+@media (max-height: 640px) { #lobby > :first-child { margin-top: 0; } #lobby h1 { font-size: 48px; } }
 @media (max-height: 480px) {
   #actions { width: min(620px, 100%); }
   #actions .notes { grid-template-columns: repeat(6, 1fr); }
   #actions .note, #actions button { min-height: 44px; }
   #actions .sum { font-size: 26px; }
+  .picks.dense { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 86px; overflow-x: auto; pointer-events: auto; }
 }
 /* điện thoại nằm ngang: nút bấm nằm cùng hàng với tên và nút nói chuyện, nhường chỗ cho bài */
 @media (max-height: 480px) and (min-width: 640px) {
   #actions .invite { padding: 0; border: 0; background: none; flex-wrap: nowrap; }
   #actions .invite .url { display: none; }
   #actions:not(:has(.notes)) { width: calc(100vw - 420px); margin-bottom: -52px; }
+  #rooms { position: absolute; top: 24px; right: clamp(20px, 7vw, 110px); width: min(340px, 40vw); margin: 0; }
   #meBar { pointer-events: none; } #meBar > * { pointer-events: auto; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01s !important; transition: none !important; } }

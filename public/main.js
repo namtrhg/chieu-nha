@@ -1,7 +1,7 @@
 import * as view from './scene.js';
 import * as sound from './sound.js';
-import { QUICK, THROWS, chatSound, handSound, moveSounds, quip, resultSound, titles } from '/shared/fun.js';
-import { GAMES, NOTES, STAKES, MAX_BET, MAX_CARDS, MAX_DOORS, PLAYER_MIN, DEALER_MIN, canCheck, rankOf, suitOf } from '/shared/rules.js';
+import { EMOTES, PUNISH, QUICK, THROWS, chatSound, handSound, moveSounds, quip, resultSound, titles } from '/shared/fun.js';
+import { GAMES, NOTES, STAKES, MAX_BET, MAX_CARDS, MAX_DOORS, MAX_PLAYERS, PLAYER_MIN, DEALER_MIN, canCheck, rankOf, suitOf } from '/shared/rules.js';
 import { beats, combo, moves, suggest } from '/shared/tienlen.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +27,7 @@ let focusTimer = null;
 let heard = new Set();     // tay bài đã kêu tiếng lúc nặn xong
 let nagged = '';           // lượt đã bị dế nhắc vì sắp hết giờ
 let chatFx = 0;
+let mark = null;           // hình phạt mình đang mang
 let selected = new Set();  // tiến lên: các lá đang chọn
 let book = { rows: [], history: [] };
 let draft = 0;             // số tiền đang chọn để đặt
@@ -43,6 +44,7 @@ $('name').value = localStorage.getItem('name') || '';
 const invite = (new URLSearchParams(location.search).get('ban') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 const savedGame = document.querySelector(`#gamePick [value="${localStorage.getItem('game')}"]`);
 if (savedGame) savedGame.checked = true;
+$('openRoom').checked = localStorage.getItem('openRoom') !== '0';
 if (invite) {
   $('inviteBtn').hidden = false;
   $('inviteBtn').textContent = `Vào bàn ${invite}`;
@@ -80,6 +82,8 @@ function receive(m) {
   else if (m.t === 'chat') onChat(m);
   else if (m.t === 'notice') onNotice(m);
   else if (m.t === 'throw') view.toss(m.from, m.to, m.item);
+  else if (m.t === 'gang') view.gang(m.to, m.item);
+  else if (m.t === 'emote') onEmote(m);
   else if (m.t === 'error') {
     if (m.gone) { session = null; toLobby(state ? m.text : ''); }
     else { lobbyError(m.text); const s = ws; ws = null; s?.close(); }
@@ -100,23 +104,60 @@ function toLobby(error = '') {
   $('banner').className = '';
   document.body.classList.add('in-lobby');
   lobbyError(error);
+  loadRooms();
   view.showLobby();
 }
 const lobbyError = (t) => { $('lobbyError').textContent = t; };
 
+// ---------- các bàn đang mở ----------
+let roomsShown = ''; // danh sách đang hiện, chỉ vẽ lại khi có thay đổi để khỏi mất nút đang bấm
+async function loadRooms() {
+  if (document.hidden || !document.body.classList.contains('in-lobby')) return;
+  let list;
+  try {
+    const r = await fetch('/rooms', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+    if (!r.ok) throw new Error(r.status);
+    list = await r.json();
+  } catch { list = null; }
+  const key = JSON.stringify(list);
+  if (key === roomsShown) return;
+  roomsShown = key;
+  $('roomsNote').textContent = !list ? 'Chưa tải được danh sách bàn, đang thử lại.' : list.length ? '' : 'Chưa có bàn nào. Tạo bàn đầu tiên đi!';
+  $('roomList').replaceChildren(...(list || []).map(roomRow));
+}
+function roomRow(r) {
+  const li = el('li'), info = el('div'), go = el('button', '', r.full ? 'Đầy' : 'Vào');
+  info.append(el('b', '', `Bàn của ${r.host}`), el('small', '', [
+    GAMES[r.game].name, `${r.people + r.bots}/${r.seats}${r.bots ? ` (${r.bots} máy)` : ''}`, r.playing ? 'đang chơi' : 'đang chờ',
+  ].join(', ')));
+  go.type = 'submit';
+  go.setAttribute('form', 'joinForm');
+  go.dataset.mode = 'code';
+  go.dataset.code = r.code;
+  go.disabled = r.full;
+  go.setAttribute('aria-label', `${r.full ? 'Đã đầy' : 'Vào'} bàn của ${r.host}`);
+  li.append(info, go);
+  return li;
+}
+setInterval(loadRooms, 4000);
+document.addEventListener('visibilitychange', loadRooms);
+
 $('joinForm').addEventListener('submit', (e) => {
   e.preventDefault();
   // Enter trong ô mã bàn = vào bàn đó
-  const mode = document.activeElement === $('code') ? 'code' : e.submitter?.dataset.mode || 'create';
-  const code = e.submitter === $('inviteBtn') && document.activeElement !== $('code') ? invite : $('code').value.trim();
+  const picked = e.submitter?.dataset.code; // bấm Vào ở danh sách bàn
+  const mode = picked || document.activeElement === $('code') ? 'code' : e.submitter?.dataset.mode || 'create';
+  const code = picked || (e.submitter === $('inviteBtn') && document.activeElement !== $('code') ? invite : $('code').value.trim());
   if (mode === 'code' && !code) { lobbyError('Nhập mã bàn gồm 4 chữ cái.'); $('code').focus(); return; }
   const name = $('name').value.trim();
   const game = document.querySelector('#gamePick :checked').value;
   localStorage.setItem('name', name);
+  const open = $('openRoom').checked;
   localStorage.setItem('game', game);
+  localStorage.setItem('openRoom', open ? '1' : '0');
   lobbyError('');
   session = null;
-  connect({ t: 'join', mode, code, name, game });
+  connect({ t: 'join', mode, code, name, game, open });
 });
 $('leaveBtn').onclick = () => { send({ t: 'leave' }); history.replaceState(null, '', '/'); toLobby(); };
 
@@ -162,7 +203,7 @@ function onState(s) {
   renderHud();
   renderMenu();
   if (tossAt && !s.players.some((p) => p.id === tossAt && !p.left)) closeToss();
-  if (!localStorage.getItem('tossTip') && s.players.length > 1 && s.phase === 'betting') { localStorage.setItem('tossTip', '1'); toast('Chạm vào người khác để ném dép, ném cà chua', 4500); }
+  if (!localStorage.getItem('tossTip') && s.players.length > 1 && s.phase === 'betting') { localStorage.setItem('tossTip', '1'); toast('Chạm vào người khác để ném dép, cà chua, sầu riêng…', 4500); }
 }
 function setFocus(k) {
   clearTimeout(focusTimer); focusTimer = null;
@@ -259,7 +300,7 @@ function statusText() {
 const betText = (p) => short(p.bet) + (p.doors > 1 ? ` × ${p.doors}` : '');
 /** Hàng nút chọn một trong nhiều: { text, sub, tone, on, off, fn }. */
 function picks(list, name) {
-  const row = el('div', list.some((o) => o.wrap) ? 'picks wrap' : 'picks');
+  const row = el('div', list.some((o) => o.wrap) ? `picks wrap${list.length > 7 ? ' dense' : ''}` : 'picks');
   row.setAttribute('role', 'group'); row.setAttribute('aria-label', name);
   for (const o of list) {
     const b = el('button', '', o.text);
@@ -341,6 +382,7 @@ function renderHud() {
   info.replaceChildren(el('b', '', m.name), ' ', el('span', `coin ${tone(m.net)}`, signedShort(m.net)));
   const title = badge(m, titles(s.players));
   if (title) info.append(' ', el('span', `badge ${title[1]}`, title[0]));
+  if (mark) info.append(' ', el('span', 'badge cold', PUNISH[mark]));
   if (boss && s.phase !== 'waiting') info.append(' ', el('span', 'role', role()));
   if (m.bet && s.phase !== 'waiting') info.append(' ', el('span', '', `cược ${betText(m)}`));
 
@@ -362,7 +404,7 @@ function renderHud() {
     items.push({ invite: inviteUrl(), primary: s.players.length < 2 });
     if (tienlen) items.push({ hint: `Mức cược ${full(s.nextStake)}` });
     if (tienlen && s.hostId === s.me) items.push({ name: 'Mức cược', picks: stakePicks() });
-    if (s.hostId === s.me) btn('Thêm máy', () => send({ t: 'addBot' }), { off: s.players.length >= 8 });
+    if (s.hostId === s.me) btn('Thêm máy', () => send({ t: 'addBot' }), { off: s.players.length >= MAX_PLAYERS });
     btn('Bắt đầu', () => send({ t: 'start' }), { primary: true, off: s.players.length < 2 });
   } else if (s.phase === 'betting' && tienlen) {
     if (m.inRound && !m.bet) {
@@ -401,7 +443,7 @@ function renderHud() {
       items.push({ name: 'Xét bài từng người', picks: others.map((p) => {
         const k = p.hands.findIndex((h) => !h.checked), many = p.hands.length > 1;
         return {
-          text: `Xét ${p.name}`, sub: k < 0 ? 'Đã xét' : `${many ? `Cửa ${k + 1}/${p.hands.length}, ` : 'Cược '}${short(p.bet)}`, wrap: true, off: !ready || k < 0,
+          text: others.length > 7 ? p.name : `Xét ${p.name}`, sub: k < 0 ? 'Đã xét' : `${many ? `Cửa ${k + 1}/${p.hands.length}, ` : 'Cược '}${short(p.bet)}`, wrap: true, off: !ready || k < 0,
           fn: () => send({ t: 'check', id: p.id, hand: k }),
         };
       }) });
@@ -415,6 +457,7 @@ function renderHud() {
   const key = `${s.round}${s.phase}${JSON.stringify(items)}${s.game}${[...selected]}|${s.tl?.trick?.cards}`;
   if (key === actionKey) return;
   actionKey = key;
+  const scrolled = $('actions').querySelector('.picks.wrap')?.scrollLeft || 0;
   $('actions').replaceChildren(...items.map((it) => {
     if (it.invite) return inviteBox(it.invite, it.primary);
     if (it.hint) return el('div', 'hint', it.hint);
@@ -436,6 +479,9 @@ function renderHud() {
     b.onclick = it.fn;
     return b;
   }));
+  const grid = $('actions').querySelector('.picks.wrap');
+  if (grid) grid.scrollLeft = scrolled;
+  view.setLift(grid ? grid.offsetHeight + 8 : 0);
 }
 
 // ---------- bộ đếm ----------
@@ -481,7 +527,7 @@ function renderMenu() {
     $('stakeMenu').dataset.key = stakeKey;
     $('stakeMenu').replaceChildren(...(tl ? [el('p', '', 'Mức cược tiến lên, áp dụng từ ván sau'), picks(stakePicks(), 'Mức cược')] : []));
   }
-  $('addBot').disabled = state.players.length >= 8;
+  $('addBot').disabled = state.players.length >= MAX_PLAYERS;
   $('removeBot').disabled = !state.players.some((p) => p.bot && !p.left);
 }
 $('gameSwitch').onchange = (e) => send({ t: 'setGame', game: e.target.value });
@@ -496,6 +542,11 @@ function badge(p, { rich, broke }) {
 }
 function renderTags() {
   const alive = new Set(), top = titles(state.players);
+  const crowd = state.players.length > 8;
+  if (crowd !== $('labels').classList.contains('crowd')) {
+    $('labels').classList.toggle('crowd', crowd);
+    for (const t of tags.values()) t.top = 0;
+  }
   for (const p of state.players) {
     if (p.id === state.me) continue;
     alive.add(p.id);
@@ -513,7 +564,7 @@ function renderTags() {
     const boss = p.id === state.bankerId && state.phase !== 'waiting', tl = state.tl;
     t.root.className = `tag${boss ? ' banker' : ''}${tl?.turn === p.id ? ' turn' : ''}${p.online && !p.left ? '' : ' off'}`;
     const title = badge(p, top);
-    const key = JSON.stringify([p, title, boss, state.phase, tl && [tl.turn === p.id, tl.passed.includes(p.id), tl.places[p.id]]]);
+    const key = JSON.stringify([p, title, boss, crowd, state.phase, tl && [tl.turn === p.id, tl.passed.includes(p.id), tl.places[p.id]]]);
     if (t.key === key) continue; // giữ nguyên DOM để hiệu ứng không chạy lại
     t.key = key;
     t.top = 0; // đo lại ở khung hình sau
@@ -526,9 +577,11 @@ function renderTags() {
     if (p.left) t.box.append(el('div', '', 'Đã rời bàn'));
     else if (!p.online) t.box.append(el('div', '', 'Mất kết nối'));
     const many = p.hands.length > 1;
-    if (p.bet && !tl && ['betting', 'peek', 'play', 'dealer'].includes(state.phase) && p.hands.every((h) => !h.checked)) t.box.append(el('div', '', state.game === 'tienlen' ? 'Vào ván' : `Cược ${betText(p)}`));
+    // bàn đông: mỗi nhãn chỉ giữ một dòng tình hình, số lá đã thấy trên bàn
+    const told = crowd && (p.hands.some((h) => h.label) || (state.phase === 'play' && p.hands.some((h) => h.done)));
+    if (p.bet && !told && !tl && ['betting', 'peek', 'play', 'dealer'].includes(state.phase) && p.hands.every((h) => !h.checked)) t.box.append(el('div', '', state.game === 'tienlen' ? 'Vào ván' : `Cược ${betText(p)}`));
     if (!p.inRound && state.phase !== 'waiting' && !p.left) t.box.append(el('div', '', 'Nghỉ ván'));
-    if (state.phase === 'play' && p.inRound && !boss && p.hands.some((h) => !h.checked)) {
+    if (state.phase === 'play' && p.inRound && !boss && (!crowd || told) && p.hands.some((h) => !h.checked)) {
       const done = p.hands.filter((h) => h.done).length, total = p.hands.reduce((n, h) => n + h.count, 0);
       t.box.append(el('div', '', many ? (done === p.hands.length ? 'Xong' : `Xong ${done}/${p.hands.length} cửa`) : done ? `Xong, ${total} lá` : `${total} lá`));
     }
@@ -557,17 +610,26 @@ function onChat({ id, name, text }) {
   const fx = chatSound(text);
   if (fx && performance.now() - chatFx > 700) { chatFx = performance.now(); sound.play(fx); if (fx === 'slam') view.slam(); } // bấm liên tục cũng không ồn
   view.talk(id, fx === 'laugh');
-  const b = id === state?.me ? $('myBubble') : tags.get(id)?.bubble;
+  bubble(id, text);
+}
+function bubble(id, text) {
+  const t = tags.get(id), b = id === state?.me ? $('myBubble') : t?.bubble;
   if (!b) return;
   b.textContent = text;
   b.classList.add('on');
-  if (id !== state?.me) { // người ngồi sát mép: đẩy bong bóng vào trong màn hình
-    const x = tags.get(id)?.root.getBoundingClientRect().left ?? 0, half = b.offsetWidth / 2 + 6;
-    b.style.left = `${Math.max(half, Math.min(innerWidth - half, x)) - x}px`;
-  }
+  if (b !== $('myBubble')) { t.bw = b.offsetWidth; t.bh = b.offsetHeight; } // đặt chỗ ở mỗi khung hình, xem view.start
   clearTimeout(b.timer);
   b.timer = setTimeout(() => b.classList.remove('on'), 4500);
 }
+function onEmote({ id, kind }) {
+  const e = EMOTES[kind];
+  if (!e || !state) return;
+  view.emote(id, kind);
+  sound.play(e.fx);
+  if (kind === 'vo') view.slam();
+  bubble(id, e.text);
+}
+for (const [kind, e] of Object.entries(EMOTES)) { const b = el('button', '', e.name); b.type = 'button'; b.onclick = () => { send({ t: 'emote', kind }); $('chat').hidden = true; }; $('emotes').append(b); }
 for (const q of QUICK) { const b = el('button', q.fx ? 'fx' : '', q.text); b.type = 'button'; b.onclick = () => { send({ t: 'chat', text: q.text }); $('chat').hidden = true; }; $('quickChat').append(b); }
 $('chatBtn').onclick = () => { $('chat').hidden = !$('chat').hidden; };
 $('chatForm').onsubmit = (e) => { e.preventDefault(); const i = $('chatInput'); if (i.value.trim()) send({ t: 'chat', text: i.value }); i.value = ''; };
@@ -580,6 +642,7 @@ function openToss(id) {
   if (!p || !t || p.left) return;
   if (tossAt === id) return closeToss();
   tossAt = id;
+  $('chat').hidden = true;
   if (!$('tossItems').childElementCount) view.thumbs(Object.keys(THROWS)).forEach((pic, i) => {
     const [kind, name] = Object.entries(THROWS)[i], b = el('button');
     b.type = 'button';
@@ -607,6 +670,8 @@ function word(text, x, y, big) {
   const w = el('div', big ? 'word big' : 'word', text);
   w.style.left = `${x}px`; w.style.top = `${y}px`;
   $('words').append(w);
+  const half = w.offsetWidth / 2 + 8; // người ngồi sát mép: đẩy chữ vào trong màn hình
+  w.style.left = `${half * 2 > innerWidth ? innerWidth / 2 : Math.max(half, Math.min(innerWidth - half, x))}px`;
   setTimeout(() => w.remove(), 1200);
 }
 /** Vết văng: thân méo có tua, vài giọt bắn ra và chảy xuống. */
@@ -622,7 +687,17 @@ function splat({ stain, core }) {
   const drips = [-26, 4, 30].map((x) => `<rect x="${x}" y="20" width="${R(8, 13)}" height="${R(50, 100)}" rx="6"/>`).join('');
   return `<svg viewBox="-125 -125 250 250"><g fill="${hex(stain)}"><path d="M${mid(pts.at(-1), pts[0])}${d}Z"/>${drops}${drips}</g><ellipse cx="4" cy="4" rx="27" ry="25" fill="${hex(core)}"/><ellipse cx="-6" cy="-6" rx="7" ry="4" fill="#fff" opacity=".6" transform="rotate(-35 -6 -6)"/></svg>`;
 }
-function onHit(id, h) {
+/** Người thua đậm nhất vừa bị phạt, hoặc vừa hết phạt. */
+function onPunish(id, kind, fresh) {
+  if (id === state?.me) { mark = kind; renderHud(); }
+  if (!kind || fresh) return;
+  sound.play({ lonoi: 'splat', nonrach: 'boing', muiheo: 'oink' }[kind]);
+  const r = tags.get(id)?.box.getBoundingClientRect();
+  if (id === state?.me) word(`${PUNISH[kind]}!`, innerWidth / 2, innerHeight * .4, true);
+  else if (r) word(`${PUNISH[kind]}!`, r.left + r.width / 2, r.bottom + 34);
+}
+function onHit(id, h, giant) {
+  if (giant) word('Hội đồng!', innerWidth / 2, innerHeight * .28, true);
   if (id === state?.me) {
     word(h.word, innerWidth / 2, innerHeight * .42, true);
     navigator.vibrate?.(80);
@@ -681,7 +756,7 @@ $('soundBtn').onclick = () => { sound.toggle(); paintSound(); };
 paintSound();
 document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => $(b.dataset.open).showModal(); });
 
-view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard, onPoke: openToss, onHit });
+view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard, onPoke: openToss, onHit, onPunish });
 await Promise.race([
   Promise.all([document.fonts.load('700 58px Phudu', 'AJQK0123456789'), document.fonts.ready]),
   new Promise((r) => setTimeout(r, 2500)),
@@ -689,11 +764,29 @@ await Promise.race([
 addEventListener('resize', () => { for (const t of tags.values()) t.top = 0; });
 view.showLobby();
 view.start(() => {
+  const spots = [];
   view.eachHead((id, x, y) => {
     const t = tags.get(id);
     if (!t) return;
-    t.top ||= $('timer').getBoundingClientRect().bottom + 6 + t.box.offsetHeight; // không đè lên dòng trạng thái
-    t.root.style.transform = `translate(${Math.min(innerWidth - 56, Math.max(56, x)).toFixed(1)}px, ${Math.max(t.top, y).toFixed(1)}px)`;
+    if (!t.top) {
+      t.w = t.box.offsetWidth; t.h = t.box.offsetHeight;
+      t.top = $('timer').getBoundingClientRect().bottom + 6 + t.h; // không đè lên dòng trạng thái
+    }
+    const edge = Math.min(56, t.w / 2 + 4);
+    spots.push({ t, x: Math.min(innerWidth - edge, Math.max(edge, x)), y: Math.max(t.top, y) });
+  });
+  // người ngồi gần giữ chỗ, nhãn của người ngồi xa hơn né lên trên
+  spots.sort((a, b) => b.y - a.y).forEach((a, i) => {
+    for (const b of spots.slice(0, i)) {
+      if (Math.abs(a.x - b.x) < (a.t.w + b.t.w) / 2 && a.y > b.y - b.t.h - 2 && a.y - a.t.h < b.y) a.y = Math.max(a.t.top, b.y - b.t.h - 2);
+    }
+    const { t } = a, b = t.bubble;
+    if (b.classList.contains('on')) { // nằm trên nhãn; hết chỗ thì đè lên nhãn chứ không đè dòng trạng thái, không tràn mép
+      const half = t.bw / 2 + 6;
+      b.style.left = `${Math.max(half, Math.min(innerWidth - half, a.x)) - a.x}px`;
+      b.style.top = `${Math.max(t.top - t.h, a.y - t.h - t.bh - 6) - a.y}px`;
+    }
+    a.t.root.style.transform = `translate(${a.x.toFixed(1)}px, ${a.y.toFixed(1)}px)`;
   });
   if (state?.total) {
     const f = Math.max(0, (deadline - performance.now()) / state.total);
@@ -705,3 +798,4 @@ view.start(() => {
   } else sound.setHurry(false);
 });
 if (session) connect({ t: 'resume', ...session });
+else loadRooms();

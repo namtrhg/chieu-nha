@@ -3,6 +3,7 @@
 // Chất tăng dần: bích < tép < cơ < rô.
 export const rankOf = (c) => (c % 13) + 1;
 export const suitOf = (c) => Math.floor(c / 13);
+export const MAX_PLAYERS = 12; // bộ 36 lá của 3 cây chia vừa đủ 12 người
 const ALL = Array.from({ length: 52 }, (_, i) => i);
 
 // ---------- 3 cây ----------
@@ -69,7 +70,7 @@ export const GAMES = {
     rank: (h) => h.kind,
   },
   // Luật chi tiết nằm ở tienlen.js
-  tienlen: { name: 'Tiến lên', role: '', deck: ALL, deal: 13, seats: 4 },
+  tienlen: { name: 'Tiến lên', role: '', deck: ALL, deal: 13, seats: 6 },
 };
 
 /** Bài đặc biệt lớn nhất bàn (3 cây: 10 điểm/sáp; xì dách: xì dách/xì bàng) được làm cái ván sau. */

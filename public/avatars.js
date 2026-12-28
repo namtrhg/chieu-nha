@@ -17,6 +17,10 @@ const LOOKS = [
   { shirt: 0x6b8f3c, skin: 0xd79c6c, hat: 'coi' },
   { shirt: 0xd8cfc0, skin: 0xf0c49c, hat: 'khan' },
   { shirt: 0x7a5136, skin: 0xe0a878, hat: 'non' },
+  { shirt: 0x39424e, skin: 0xb97a50, hat: 'short', hair: 0x3a2a20 },
+  { shirt: 0x5b4a86, skin: 0xe0a878, hat: 'bun', hair: 0xd9d6cf },
+  { shirt: 0xf0efe8, skin: 0xf0c49c, hat: 'short', hair: 0xc23a1c },
+  { shirt: 0xd9708f, skin: 0xd79c6c, hat: 'bun' },
 ];
 
 /** Nhân vật chibi, mặt nhìn về phía -z cục bộ (tâm bàn). */
@@ -25,16 +29,21 @@ export function makeAvatar(look) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   const head = new THREE.Group();
-  const shirt = mat(L.shirt), skin = mat(L.skin, { roughness: .6 }), hair = mat(0x1c1716), dark = mat(0x17110f, { roughness: .3 });
+  const shirt = mat(L.shirt), skin = mat(L.skin, { roughness: .6 }), hair = mat(L.hair ?? 0x1c1716), dark = mat(0x17110f, { roughness: .3 });
   const straw = mat(0xe6cf95, { roughness: .9 });
 
   const torso = mesh(new THREE.CapsuleGeometry(.44, .5, 6, 20), shirt, 0, .55, 0);
   torso.scale.set(1.1, 1, .85);
   body.add(torso);
+  const arms = [];
   for (const s of [-1, 1]) {
-    const arm = mesh(new THREE.CapsuleGeometry(.13, .52, 4, 12), shirt, s * .48, .52, -.3);
+    const limb = new THREE.Group(); // xoay quanh vai để làm động tác
+    limb.position.set(s * .5, .72, -.06);
+    const arm = mesh(new THREE.CapsuleGeometry(.13, .52, 4, 12), shirt, -s * .02, -.2, -.24);
     arm.rotation.set(1.15, 0, s * .28);
-    body.add(arm, mesh(new THREE.SphereGeometry(.14, 16, 12), skin, s * .39, .4, -.64));
+    limb.add(arm, mesh(new THREE.SphereGeometry(.14, 16, 12), skin, -s * .11, -.32, -.58));
+    arms.push(limb);
+    body.add(limb);
   }
   head.add(mesh(new THREE.SphereGeometry(.46, 32, 24), skin));
   const eyes = [];
@@ -58,24 +67,26 @@ export function makeAvatar(look) {
     return h;
   };
   if (L.hat !== 'coi') head.add(cap());
+  const own = new THREE.Group(); // nón của mình, cất đi khi phải đội nón rách
+  head.add(own);
   if (L.hat === 'non') {
     const brim = mesh(new THREE.ConeGeometry(.82, .52, 40, 1, true), straw, 0, .48, 0);
     straw.side = THREE.DoubleSide;
-    head.add(brim);
+    own.add(brim);
   } else if (L.hat === 'khan') {
     for (let i = 0; i < 3; i++) {
       const t = mesh(new THREE.TorusGeometry(.43 + i * .035, .07, 10, 40), mat(0x1f3a63), 0, .22 + i * .07, .04);
       t.rotation.x = Math.PI / 2 + .12;
-      head.add(t);
+      own.add(t);
     }
   } else if (L.hat === 'bun') {
-    head.add(mesh(new THREE.SphereGeometry(.2, 20, 16), hair, 0, .55, .12));
+    own.add(mesh(new THREE.SphereGeometry(.2, 20, 16), hair, 0, .55, .12));
   } else if (L.hat === 'bob') {
     for (const s of [-1, 1]) head.add(mesh(new THREE.SphereGeometry(.2, 20, 16), hair, s * .42, -.12, .14));
   } else if (L.hat === 'coi') {
     const helmet = mesh(new THREE.SphereGeometry(.53, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x4b6238), 0, .08, 0);
     const brim = mesh(new THREE.CylinderGeometry(.68, .7, .05, 40), mat(0x4b6238), 0, .1, 0);
-    head.add(helmet, brim);
+    own.add(helmet, brim);
   }
   // vết cà chua, trứng dính trên mặt
   const stain = new THREE.Group(), goo = mat(0xffffff, { roughness: .25 });
@@ -85,6 +96,45 @@ export function makeAvatar(look) {
     stain.add(b);
   }
   stain.visible = false;
+  // hình phạt: lọ nồi, nón lá rách, mũi heo
+  const marks = { lonoi: new THREE.Group(), nonrach: new THREE.Group(), muiheo: new THREE.Group() };
+  const soot = mat(0x1d1815, { roughness: 1 });
+  for (const [x, y, rx, ry] of [[-.24, -.12, .13, .07], [.25, -.1, .12, .08], [.05, .2, .15, .06], [0, -.27, .11, .05], [-.12, .1, .05, .09]]) {
+    const b = mesh(new THREE.SphereGeometry(1, 14, 10), soot, x, y, -Math.sqrt(.215 - x * x - y * y));
+    b.scale.set(rx, ry, .025);
+    b.lookAt(x * 2, y * 2, b.position.z * 2);
+    marks.lonoi.add(b);
+  }
+  const cone = new THREE.ConeGeometry(.84, .5, 26, 1, true, .55, Math.PI * 2 - 1), rim = cone.attributes.position;
+  for (let i = 0; i < rim.count; i++) if (rim.getY(i) < 0) { // vành tả tơi
+    const k = 1 - Math.abs(Math.sin(i * 2.4)) * .3;
+    rim.setXYZ(i, rim.getX(i) * k, .25 - .5 * k - (i % 3) * .03, rim.getZ(i) * k);
+  }
+  cone.computeVertexNormals();
+  const torn = mesh(cone, mat(0xb99a5b, { roughness: 1, side: THREE.DoubleSide }), 0, .47, 0);
+  torn.rotation.set(.06, 2.5, .16);
+  const patch = mesh(new THREE.BoxGeometry(.2, .16, .015), mat(0xa8442f), -.2, .47, -.38);
+  patch.rotation.set(.95, .45, .2);
+  marks.nonrach.add(torn, patch);
+  const pink = mat(0xf09aa8, { roughness: .5 }), hole = mat(0x8a3f4d);
+  const snout = mesh(new THREE.CylinderGeometry(.13, .15, .16, 24), pink, 0, -.05, -.5);
+  snout.rotation.x = -Math.PI / 2; snout.scale.x = 1.2;
+  marks.muiheo.add(snout);
+  for (const s of [-1, 1]) {
+    const n = mesh(new THREE.SphereGeometry(.035, 12, 8), hole, s * .06, -.05, -.58);
+    n.scale.set(.8, 1.3, .3);
+    const ear = mesh(new THREE.ConeGeometry(.14, .26, 4), pink, s * .36, .38, -.16);
+    ear.rotation.z = s * -.7; ear.scale.z = .4;
+    marks.muiheo.add(n, ear);
+  }
+  for (const g of Object.values(marks)) { g.visible = false; head.add(g); }
+  // lè lưỡi và nước mắt
+  const tongue = mesh(new THREE.CapsuleGeometry(.055, .12, 4, 12), mat(0xe2405a, { roughness: .4 }), 0, -.22, -.46);
+  tongue.scale.z = .4;
+  const tears = new THREE.Group(), water = mat(0x7cc9f0, { emissive: 0x2a6d92, roughness: .2 });
+  for (let i = 0; i < 8; i++) tears.add(mesh(new THREE.SphereGeometry(.045, 10, 8), water));
+  tongue.visible = tears.visible = false;
+  head.add(tongue, tears);
   // trùm bàn đội vương miện, người lỗ nhất có mây mưa trên đầu
   const up = L.hat === 'non' || L.hat === 'bun' ? .78 : L.hat === 'coi' ? .6 : .52;
   const crown = new THREE.Group(), gold = mat(0xf0b83c, { metalness: .8, roughness: .25, side: THREE.DoubleSide });
@@ -106,7 +156,7 @@ export function makeAvatar(look) {
   root.scale.setScalar(1.05);
 
   const phase = look * 1.7;
-  let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9;
+  let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9, crushAt = -9, act = null, actAt = 0;
   return {
     root,
     top: 2.3, // chỗ đặt nhãn tên
@@ -114,6 +164,16 @@ export function makeAvatar(look) {
       crown.visible = v === 'rich'; cloud.visible = v === 'broke';
       this.top = v === 'broke' ? 3 : v === 'rich' ? 2.72 : 2.3;
     },
+    punish(kind) {
+      for (const k in marks) marks[k].visible = k === kind;
+      own.visible = kind !== 'nonrach';
+      const h = kind === 'nonrach' ? .72 : up;
+      crown.position.y = h; cloud.position.y = h + .42;
+    },
+    /** Động tác: mua, khoc, lay, vo, leu; kéo dài 3 giây. */
+    emote(kind) { act = kind; actAt = now; },
+    /** Bị đồ khổng lồ đè bẹp dí. */
+    crush() { crushAt = now; },
     /** Trúng đồ: ngả ra sau; stainColor thì dính lên mặt. */
     hit(power, stainColor) {
       hitAt = now; hitPower = power;
@@ -130,6 +190,36 @@ export function makeAvatar(look) {
       const h = t - hitAt, sway = h < 1.2 ? Math.sin(h * 13) * Math.exp(-h * 3.5) * hitPower : 0;
       const w = t - throwAt, lean = w < .5 ? Math.sin(w / .5 * Math.PI) : 0;
       body.rotation.set(sway * .55 - lean * .35, lean * .5, sway * .2);
+      const c = t - crushAt, flat = c < 2 ? (c < .9 ? .35 : 1 - .65 * Math.exp(-(c - .9) * 5) * Math.cos((c - .9) * 14)) : 1;
+      body.scale.set(1 + (1 - flat) * .5, flat, 1 + (1 - flat) * .5);
+      const e = t - actAt;
+      if (act && e > 3) act = null;
+      const on = act ? Math.min(1, e * 5, (3 - e) * 5) : 0; // vào và ra êm
+      tongue.visible = act === 'leu'; tears.visible = act === 'khoc';
+      let L0 = 0, R0 = 0, wide = 0, nod = 0, tilt = 0;
+      if (act === 'mua') {
+        L0 = 1.3 + Math.sin(e * 9) * .8; R0 = 1.3 - Math.sin(e * 9) * .8;
+        body.position.y = Math.abs(Math.sin(e * 9)) * .16 * on;
+        body.rotation.y += Math.sin(e * 4.5) * .6 * on; body.rotation.z += Math.sin(e * 9) * .2 * on;
+      } else if (act === 'khoc') {
+        L0 = R0 = 1.35 + Math.sin(e * 14) * .08; wide = -.25; nod = -.25; tilt = Math.sin(e * 7) * .12;
+        body.position.y = Math.abs(Math.sin(e * 14)) * .04 * on;
+        tears.children.forEach((d, i) => {
+          const q = (e * 1.3 + i * .25) % 1, s = i % 2 ? 1 : -1;
+          d.position.set(s * (.17 + q * .3), -.02 + q * .5 - q * q * 1.3, -.46 - q * .15);
+        });
+      } else if (act === 'lay') {
+        const down = (1 - Math.cos(e / 3 * Math.PI * 6)) / 2;
+        L0 = R0 = .95; wide = -.45; nod = -.35 * down;
+        body.rotation.x -= down * .75 * on;
+      } else if (act === 'vo') {
+        L0 = Math.max(0, Math.sin(e * 16)) * 1.1; R0 = Math.max(0, -Math.sin(e * 16)) * 1.1;
+        body.rotation.x -= .15 * on;
+      } else if (act === 'leu') {
+        L0 = R0 = 1.75; wide = .5 + Math.sin(e * 18) * .15; tilt = Math.sin(e * 6) * .25;
+      }
+      arms[0].rotation.set(L0 * on, 0, wide * on); // thêm z âm: chụm tay vào, dương: dang ra
+      arms[1].rotation.set(R0 * on, 0, -wide * on);
       const jaw = t < talkUntil ? 1 + Math.abs(Math.sin(t * 15)) * 1.6 : 1;
       smile.scale.y = jaw;
       stain.visible = t < stainUntil;
@@ -137,6 +227,7 @@ export function makeAvatar(look) {
       if (crown.visible) crown.rotation.y = t * .8;
       if (cloud.visible) drops.forEach((d, i) => { d.position.y = -.12 - ((t * .9 + i * .37) % 1) * .42; });
       head.rotation.x = m < 0 ? -.4 : Math.sin(t * .9 + phase) * .05;
+      head.rotation.x += nod * on; head.rotation.z = tilt * on;
       head.rotation.y = Math.sin(t * .45 + phase) * .2;
       torso.scale.y = 1 + Math.sin(t * 1.8 + phase) * .015;
       const blink = (t + phase) % 4.2 < .12 ? .1 : 1.3;

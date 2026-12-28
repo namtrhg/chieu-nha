@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAMES } from '../shared/rules.js';
-import { TienLen, beats, combo, moves, rotValue, suggest, whiteWin } from '../shared/tienlen.js';
+import { TienLen, beats, combo, dealSize, moves, rotValue, suggest, whiteWin } from '../shared/tienlen.js';
 
 const R = { A: 1, T: 10, J: 11, Q: 12, K: 13 };
 const h = (s) => s.split(' ').map((x) => 'btcr'.indexOf(x[1]) * 13 + (R[x[0]] || +x[0]) - 1);
@@ -77,7 +77,8 @@ test('máy đánh 3000 ván: luôn kết thúc, đúng luật, tổng tiền b�
   for (let n = 0; n < 3000; n++) {
     const deck = [...GAMES.tienlen.deck];
     for (let i = 51; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
-    const g = new TienLen(['a', 'b', 'c', 'd'].slice(0, 2 + (n % 3)).map((id) => [id, deck.splice(0, 13)]));
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'].slice(0, 2 + (n % 5));
+    const g = new TienLen(ids.map((id) => [id, deck.splice(0, dealSize(ids.length))]));
     let steps = 0;
     while (!g.over) {
       assert.ok(++steps < 400, 'ván không kết thúc');
@@ -90,6 +91,16 @@ test('máy đánh 3000 ván: luôn kết thúc, đúng luật, tổng tiền b�
     if (!g.white) assert.equal(g.ranks.length + g.frozen.length, g.order.length);
     assert.ok(g.order.every((id) => g.label(id)));
   }
+});
+
+test('6 người: ăn thua theo thứ tự về, tên hạng đủ', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  // mỗi người còn 2 lá lẻ: vòng đầu ai cũng ra một lá, rồi lần lượt về từ f
+  const g = new TienLen(ids.map((id, i) => [id, h(`${3 + i}b ${3 + i}r`)]), 'a');
+  ids.forEach((id, i) => assert.equal(g.play(id, h(`${3 + i}b`)).error, undefined));
+  while (!g.over) { const id = g.turn; assert.equal((g.trick ? g.pass(id) : g.play(id, g.hands.get(id))).error, undefined); }
+  assert.deepEqual(g.ranks.map((id) => g.pays.get(id)), [3, 2, 1, -1, -2, -3]);
+  assert.deepEqual(g.ranks.map((id) => g.label(id)), ['Nhất', 'Nhì', 'Ba', 'Tư', 'Năm', 'Bét']);
 });
 
 test('gợi ý không bao giờ bỏ lượt khi được đánh trước', () => {

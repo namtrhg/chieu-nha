@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GAMES, NOTES } from '/shared/rules.js';
+import { kindly } from '/shared/fun.js';
+import { dealSize } from '/shared/tienlen.js';
 import { faceTexture, backTexture, drumTexture, floorTexture, glowTexture, noteTexture } from './textures.js';
 import { makeAvatar } from './avatars.js';
 import { makeProp, makeBits, HITS } from './props.js';
@@ -228,6 +230,7 @@ const seats = new Map(); // id -> { angle, avatar, stack, bet, counts }
 let cards = new Map();   // `${id}:${cửa}:${i}` -> Card; tiến lên: `me:${lá}`, `${id}:b${i}`, `pile:${lá}`
 let focus = 0;           // xì dách: cửa đang cầm trên tay
 let game = null;
+let lift = 0;
 let pileKey = '';        // tiến lên: bộ bài đang nằm giữa bàn
 let selected = new Set();
 const leaving = new Set();
@@ -238,12 +241,13 @@ let meId = null;
 let clock = 0;
 let mode = 'lobby';
 let lobbyCards = [];
-const hooks = { onPeel() {}, onTap() {}, onPoke() {}, onHit() {}, sound() {} };
+const hooks = { onPeel() {}, onTap() {}, onPoke() {}, onHit() {}, onPunish() {}, sound() {} };
 
 const marker = add(new THREE.CylinderGeometry(.2, .2, .06, 40), new THREE.MeshStandardMaterial({ color: 0xe6ae45, metalness: .9, roughness: .25 }), 0, .03, 0);
 marker.visible = false;
 const markerTo = new THREE.Vector3();
 
+let tight = 1; // bàn trên 8 người: bài và nhân vật nhỏ lại cho khỏi chạm nhau
 const polar = (angle, r, y = 0) => new THREE.Vector3(Math.sin(angle) * r, y, Math.cos(angle) * r);
 
 function layoutAngles(players) {
@@ -263,20 +267,20 @@ function tableTarget(id, i, h = 0) {
   return (c) => {
     const seat = seats.get(id);
     if (!seat) return;
-    const n = countOf(id, h), doors = seat.counts.length;
-    const step = Math.min(doors > 1 ? .32 : .5, (doors > 1 ? .8 : 1.1) / Math.max(1, n - 1));
+    const n = countOf(id, h), doors = seat.counts.length, size = id === meId ? 1 : tight;
+    const step = size * Math.min(doors > 1 ? .32 : .5, (doors > 1 ? .8 : 1.1) / Math.max(1, n - 1));
     const up = c.flipTo === 1;
     const yaw = up || doors > 1 ? 0 : seat.angle; // bài ngửa quay về phía mình cho dễ đọc
     c.tp.copy(polar(seat.angle, 2.42, .02 + i * .008));
     if (doors > 1) { // nhiều cửa: của mình dàn ngang, của người khác xếp tầng
       const k = h - (doors - 1) / 2;
       if (id === meId) c.tp.x += k * 1.4;
-      else { c.tp.z += k * .5; c.tp.y += h * .045; }
+      else { c.tp.z += k * .5 * size; c.tp.y += h * .045; }
     }
     c.tp.x += Math.cos(yaw) * (i - (n - 1) / 2) * step;
     c.tp.z -= Math.sin(yaw) * (i - (n - 1) / 2) * step;
     c.tq.setFromAxisAngle(Y, yaw).multiply(FLAT);
-    c.ts = 1;
+    c.ts = size;
   };
 }
 /** Phần chiều cao màn hình mà nút bấm chiếm; điện thoại nằm ngang thì nút nằm thấp hơn (xem style.css). */
@@ -287,8 +291,8 @@ function handTarget(i, h) {
     if (h !== focus) return rest(c);
     const n = countOf(meId, h);
     const d = 3.4, visH = 2 * d * Math.tan((camera.fov * Math.PI) / 360), visW = visH * camera.aspect;
-    c.ts = Math.min(.98, (visW * .96) / (3.15 * CW));
-    const low = footer(190, 100, seats.get(meId)?.counts.length > 1 ? 34 : 0) * visH; // chừa chỗ cho nút bấm và hàng chọn cửa
+    c.ts = Math.min(.98, (visW * .96) / (3.15 * CW)) * (lift > 100 ? .6 : 1);
+    const low = Math.min(.6, footer(190, 100, seats.get(meId)?.counts.length > 1 ? 34 : 0) + lift / innerHeight) * visH; // chừa chỗ cho nút bấm và hàng chọn cửa
     const step = CW * c.ts * Math.min(1.05, 2.1 / Math.max(1, n - 1)); // quá 3 lá thì xếp chồng
     c.tp.set((i - (n - 1) / 2) * step, -visH / 2 + low + (CH * c.ts) / 2 - .12, -d + (n > 3 ? i * .012 : 0));
     camera.localToWorld(c.tp);
@@ -319,12 +323,14 @@ function backsTarget(id, i) {
     if (!seat) return;
     const n = countOf(id), up = c.flipTo === 1, yaw = up ? 0 : seat.angle;
     const perRow = up ? 7 : 13, row = Math.floor(i / perRow), inRow = Math.min(perRow, n - row * perRow);
-    const x = (i % perRow - (inRow - 1) / 2) * (up ? .24 : .12);
+    const gap = up ? .24 : .12, room = 4.84 * Math.sin(Math.PI / Math.max(2, seats.size)) * .94;
+    const k = Math.min(1, room / (CW + (Math.min(perRow, n) - 1) * gap)); // bàn đông: thu nhỏ cho khỏi đè bài người bên cạnh
+    const x = (i % perRow - (inRow - 1) / 2) * gap * k;
     c.tp.copy(polar(seat.angle, 2.42, .02 + i * .006));
     c.tp.x += Math.cos(yaw) * x;
-    c.tp.z += -Math.sin(yaw) * x + row * .4;
+    c.tp.z += -Math.sin(yaw) * x + row * .4 * k;
     c.tq.setFromAxisAngle(Y, yaw).multiply(FLAT);
-    c.ts = 1;
+    c.ts = k;
   };
 }
 /** Bộ vừa đánh nằm giữa bàn, hơi dựng lên cho dễ đọc; bộ trước đó lùi ra sau. */
@@ -395,6 +401,8 @@ function syncTienLen(s, dealing) {
 export function setSelected(set) { selected = set; }
 /** Xì dách: đổi cửa đang cầm trên tay. */
 export function setFocus(h) { focus = h; }
+/** Chiều cao (px) của hàng nút xét bài: bài trên tay nằm cao hơn để không bị che. */
+export function setLift(px) { lift = px; }
 
 /** Thu lá bài về giữa bàn rồi bỏ. */
 function retire(c) {
@@ -431,6 +439,14 @@ export function showLobby() {
   }
 }
 
+function punish(id, seat, kind) {
+  seat.punishAt = 0;
+  if (seat.punish === kind) return;
+  const fresh = seat.punish === undefined;
+  seat.punish = kind;
+  seat.avatar?.punish(kind);
+  hooks.onPunish(id, kind, fresh);
+}
 /** Đồng bộ cảnh 3D với trạng thái server gửi xuống. */
 export function sync(s) {
   if (mode === 'lobby') {
@@ -442,6 +458,7 @@ export function sync(s) {
   game = s.game;
   const tienlen = game === 'tienlen';
   const angles = layoutAngles(s.players);
+  tight = Math.min(1, 8 / s.players.length);
 
   for (const [id, seat] of seats) if (!angles.has(id)) { seat.avatar?.dispose(); seat.stack.removeFromParent(); seats.delete(id); }
   for (const p of s.players) {
@@ -453,6 +470,7 @@ export function sync(s) {
       seats.set(p.id, seat);
     }
     seat.to = angles.get(p.id);
+    if (seat.punish === undefined || s.phase !== 'result') punish(p.id, seat, p.punish); // vừa hết ván thì chờ lật bài, xem celebrate
     const bet = tienlen || s.phase === 'result' || s.phase === 'waiting' ? 0 : p.bet * p.doors;
     if (bet !== seat.bet) {
       if (bet) hooks.sound('chip');
@@ -485,7 +503,10 @@ export function sync(s) {
     dealEnd = 0; pileKey = ''; focus = 0;
     dealing = !!key && lastPhase === 'betting';
     if (tienlen) {
-      if (dealing) dealEnd = clock + .5 + 13 * s.players.filter((p) => p.inRound).length * .03;
+      if (dealing) {
+        const n = s.players.filter((p) => p.inRound).length;
+        dealEnd = clock + .5 + dealSize(n) * n * .03;
+      }
     } else if (dealing) { // vào lại giữa ván thì khỏi diễn cảnh chia bài
       const order = s.players.filter((p) => p.inRound).sort((a, b) => angles.get(a.id) - angles.get(b.id));
       const rounds = GAMES[s.game].deal;
@@ -528,6 +549,8 @@ export const dealLeft = () => Math.max(0, dealEnd - clock);
 export function celebrate(s) {
   const hold = 1 + dealLeft();
   for (const p of s.players) {
+    const seat = seats.get(p.id);
+    if (seat && seat.punish !== p.punish) { seat.punishAt = clock + hold + 1; seat.nextPunish = p.punish; }
     if (!p.inRound) continue;
     seats.get(p.id)?.avatar?.react(Math.sign(p.delta), clock + hold);
     if (p.id === s.bankerId || !p.delta) continue;
@@ -561,12 +584,29 @@ export function toss(from, to, kind) {
   tossed.push({ m, a, to, kind, t: 0, spin: 7 + Math.random() * 6 });
   hooks.sound('whoosh', panOf(from));
 }
+/** Ném hội đồng: món đồ to gấp ba rơi từ trên trời, sau khi cú ném cuối vừa trúng. */
+export function gang(to, kind) {
+  if (document.hidden || !seats.has(to) || !HITS[kind]) return;
+  const m = makeProp(kind);
+  m.visible = false;
+  scene.add(m);
+  tossed.push({ m, to, kind, giant: true, t: -1.1, spin: 2 });
+}
 function updateTossed(dt) {
   for (let i = tossed.length - 1; i >= 0; i--) {
     const f = tossed[i];
     f.t += dt / .7;
     if (!seats.has(f.to)) { f.m.removeFromParent(); tossed.splice(i, 1); continue; }
     headOf(f.to, vA);
+    if (f.giant && f.t < 1) {
+      if (f.t < 0) continue;
+      if (!f.m.visible) { f.m.visible = true; hooks.sound('drop', panOf(f.to)); }
+      f.m.position.copy(vA);
+      f.m.position.y += (1 - f.t * f.t) * (f.to === meId ? 2.5 : 6);
+      f.m.rotation.set(f.t * f.spin, f.t * 2, 0);
+      f.m.scale.setScalar(f.to === meId ? 1.2 : 4.5);
+      continue;
+    }
     if (f.t < 1) {
       f.m.position.lerpVectors(f.a, vA, f.t);
       f.m.position.y += Math.sin(f.t * Math.PI) * 1.5;
@@ -576,12 +616,13 @@ function updateTossed(dt) {
     }
     f.m.removeFromParent();
     tossed.splice(i, 1);
-    const h = HITS[f.kind], soft = f.kind === 'hoa' || f.kind === 'bia';
-    if (f.to !== meId && !calm) bits.burst(vA, h.bits, 26, { spread: 1.7, up: 2 });
+    const h = HITS[f.kind], soft = kindly(f.kind);
+    if (f.to !== meId && !calm) bits.burst(vA, h.bits, f.giant ? 90 : 26, { spread: f.giant ? 3 : 1.7, up: f.giant ? 3.5 : 2 });
     if (f.to === meId && !soft) shake(.6);
     seats.get(f.to).avatar?.hit(soft ? .25 : 1, h.stain);
     hooks.sound(h.sound, panOf(f.to));
-    hooks.onHit(f.to, h);
+    if (f.giant) { slam(); shake(1.4); hooks.sound('slam'); seats.get(f.to).avatar?.crush(); }
+    hooks.onHit(f.to, h, f.giant);
   }
 }
 export function shake(power = 1) { if (!calm) shaking = Math.max(shaking, power); }
@@ -590,6 +631,7 @@ export function slam() { if (!calm) hop = 1; shake(.8); }
 export function confetti(n) {
   if (!calm) bits.burst(new THREE.Vector3(0, 5, 0), [0xe2ab48, 0xd8321f, 0x8fdc9a, 0xf6ead0, 0x6fbccf, 0xf58ba2], n, { spread: 2.4, up: 1.5, fall: 3, life: 3, wide: 3 });
 }
+export function emote(id, kind) { seats.get(id)?.avatar?.emote(kind); }
 export function talk(id, laugh) { seats.get(id)?.avatar?.talk(laugh); }
 /** Ảnh nhỏ của món đồ cho nút bấm: vẽ bằng chính mô hình 3D. */
 export function thumbs(kinds, size = 112) {
@@ -723,7 +765,7 @@ export function eachHead(fn) {
     vA.copy(seat.avatar.root.position);
     vA.y += .3;
     const low = (.5 - vB.copy(vA).project(camera).y * .5) * innerHeight;
-    vA.y += seat.avatar.top - .3;
+    vA.y += seat.avatar.top * seat.avatar.root.scale.y - .3;
     vA.project(camera);
     fn(id, (vA.x * .5 + .5) * innerWidth, (.5 - vA.y * .5) * innerHeight, low);
   }
@@ -750,7 +792,8 @@ export function start(onFrame) {
       lookTo.set(wide ? -Math.cos(a) * 2.6 : 0, wide ? 1.2 : -1.9, wide ? Math.sin(a) * 2.6 : 0);
     } else {
       const far = Math.min(2.6, Math.max(1, (wide ? 1.52 : 1.16) / camera.aspect));
-      camTo.set(mouse.x * .7, 6.7 * far + mouse.y * -.4, 8 * far);
+      const above = wide ? 0 : (1 - tight) * 3; // màn dọc đông người: nhìn từ cao hơn cho hai bên giãn ra
+      camTo.set(mouse.x * .7, (6.7 + above * 1.9) * far + mouse.y * -.4, (8 - above * 2.3) * far);
       scene.fog.near = 10 * far + 6; scene.fog.far = 10 * far + 32;
       lookTo.set(0, wide ? .55 : -.6, wide ? .1 : 1);
     }
@@ -763,12 +806,15 @@ export function start(onFrame) {
     if (shaking > 0) { camera.rotation.z += Math.sin(clock * 55) * shaking * .022; camera.rotation.x += Math.sin(clock * 47) * shaking * .014; }
     camera.updateMatrixWorld();
 
-    for (const seat of seats.values()) {
+    for (const [id, seat] of seats) {
+      if (seat.punishAt && clock > seat.punishAt) punish(id, seat, seat.nextPunish);
       seat.angle += (seat.to - seat.angle) * (1 - Math.exp(-dt * 5));
+      seat.stack.scale.setScalar(tight);
       seat.stack.position.copy(polar(seat.angle, seat.counts.length > 1 ? 1.15 : 1.55));
       if (seat.avatar) {
         seat.avatar.root.position.copy(polar(seat.angle, 4.35, -.75));
         seat.avatar.root.rotation.y = seat.angle;
+        seat.avatar.root.scale.setScalar(.5 + tight / 2);
         seat.avatar.update(clock);
       }
     }

@@ -1,6 +1,6 @@
 # Chiếu Nhà
 
-Game bài 3D nhiều người chơi trên trình duyệt, ưu tiên điện thoại: 3 cây, xì dách (đặt 1 đến 3 cửa) và tiến lên miền Nam (4 người một ván). Không cần đăng nhập. Tiền trong game chỉ là con số ghi vào sổ, không có giao dịch thật. Cần Node.js 18 trở lên.
+Game bài 3D nhiều người chơi trên trình duyệt, ưu tiên điện thoại: 3 cây, xì dách (đặt 1 đến 3 cửa) và tiến lên miền Nam (tối đa 6 người một ván). Không cần đăng nhập. Tiền trong game chỉ là con số ghi vào sổ, không có giao dịch thật. Cần Node.js 18 trở lên.
 
     npm install
     npm start        # http://localhost:3300, đổi cổng: PORT=8080 npm start
@@ -10,10 +10,10 @@ Chơi cùng Wi-Fi: bấm nút "Mời" trong bàn để chép link có địa ch�
 
 - `shared/rules.js`: luật 3 cây và xì dách, mệnh giá tiền, mức cược tối đa, số cửa tối đa
 - `shared/tienlen.js`: luật tiến lên, tính tiền chặt heo, thối heo, cóng, tới trắng, và cách máy chọn bài
-- `shared/fun.js`: tình huống nào kêu tiếng gì, câu chọc nhau, câu máy nói, câu MC, danh hiệu, các món ném được; bản thân các tiếng nằm ở `public/sound.js`, file thu thật và nguồn ở `public/sfx/`
+- `shared/fun.js`: tình huống nào kêu tiếng gì, câu chọc nhau, câu máy nói, câu MC, danh hiệu, các món ném được, hình phạt người thua, động tác nhân vật; bản thân các tiếng nằm ở `public/sound.js`, file thu thật và nguồn ở `public/sfx/`
 - `public/props.js`: hình 3D của đồ ném, mảnh vụn và pháo giấy; `public/music.js`: nhạc nền tự soạn. MC đọc bằng giọng tiếng Việt cài sẵn trong máy, máy không có thì nút tự ẩn
 - `room.js`: một bàn chơi (vòng chơi, sổ lời lỗ, máy, giữ chỗ khi mất mạng); thời gian mỗi lượt nằm ở đầu file
-- `server.js`: HTTP và WebSocket
+- `server.js`: HTTP và WebSocket; `/rooms` là danh sách bàn hiện ở sảnh (chỉ bàn công khai, bàn riêng không lộ mã)
 - `public/`: giao diện và cảnh 3D (Three.js)
 
 ## Đưa lên Internet

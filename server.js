@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip as gzipCb } from 'node:zlib';
 import { WebSocketServer } from 'ws';
-import { Room, DEFAULT_TIMES, MAX_PLAYERS } from './room.js';
-import { GAMES } from './shared/rules.js';
+import { Room, DEFAULT_TIMES } from './room.js';
+import { GAMES, MAX_PLAYERS } from './shared/rules.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const MOUNTS = {
@@ -24,6 +24,7 @@ const MIME = {
 };
 const MAX_ROOMS = 500;
 const MAX_CONNECTIONS = 2000;
+const MAX_LISTED = 50; // số bàn hiện ở sảnh
 const PRODUCTION = process.env.NODE_ENV === 'production';
 const gzip = promisify(gzipCb);
 const gzipped = new Map(); // file -> { body, gz }: thư viện 3D nặng 2 MB, chỉ nén một lần
@@ -76,16 +77,34 @@ async function serveStatic(req, res) {
 
 const clean = (s, max) => String(s ?? '').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max);
 
+const seatsOf = (game) => GAMES[game].seats || MAX_PLAYERS;
+
 export function createGame({ times = {} } = {}) {
   const t = { ...DEFAULT_TIMES, ...times };
   const rooms = new Map();
   let closing = false;
   const server = http.createServer((req, res) => {
+    if (req.url === '/rooms') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify(openRooms()));
+    }
     if (req.url !== '/healthz') return serveStatic(req, res);
     res.writeHead(closing ? 503 : 200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
     res.end(closing ? 'closing' : 'ok');
   });
   const wss = new WebSocketServer({ server, maxPayload: 2048 });
+
+  // Các bàn hiện ở sảnh: chỉ bàn công khai còn người đang ngồi. Bàn riêng không bao giờ lộ mã ra đây.
+  function openRooms() {
+    return [...rooms.values()].filter((r) => r.isPublic && r.host?.ws).map((r) => {
+      const seated = r.players.filter((p) => !p.left);
+      return {
+        code: r.code, game: r.nextGame, host: r.host.name, playing: r.phase !== 'waiting',
+        people: seated.filter((p) => !p.bot).length, bots: seated.filter((p) => p.bot).length,
+        seats: seatsOf(r.nextGame), full: r.players.length >= seatsOf(r.nextGame),
+      };
+    }).sort((a, b) => a.full - b.full || b.people - a.people).slice(0, MAX_LISTED);
+  }
 
   function newRoom(isPublic, game) {
     if (rooms.size >= MAX_ROOMS) return null;
@@ -137,9 +156,9 @@ export function createGame({ times = {} } = {}) {
         const name = clean(m.name, 16) || `Khách ${randomInt(100, 1000)}`;
         const game = Object.hasOwn(GAMES, m.game) ? m.game : 'bacay';
         let target;
-        if (m.mode === 'create') target = newRoom(false, game);
+        if (m.mode === 'create') target = newRoom(m.open === true, game);
         else if (m.mode === 'quick') {
-          target = [...rooms.values()].find((r) => r.isPublic && r.nextGame === game && r.players.length < (GAMES[game].seats || MAX_PLAYERS)) || newRoom(true, game);
+          target = [...rooms.values()].find((r) => r.isPublic && r.nextGame === game && r.players.length < seatsOf(game)) || newRoom(true, game);
         } else {
           target = rooms.get(clean(m.code, 8).toUpperCase());
           if (!target) return fail('Không có bàn với mã này. Kiểm tra lại mã hoặc tạo bàn mới.');
@@ -176,6 +195,7 @@ export function createGame({ times = {} } = {}) {
           const text = clean(m.text, 120);
           return text && room.chat(player, text);
         }
+        case 'emote': return room.emote(player, m.kind);
         case 'throw': return room.toss(player, m.id, m.item);
         case 'leave': {
           const r = room, p = player;

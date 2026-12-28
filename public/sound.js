@@ -172,6 +172,8 @@ const SOUNDS = {
   // ---------- ném đồ ----------
   /** Đồ bay vèo qua. */
   whoosh: () => { noise(.3, 900, .5, 0, 1.2); slide([[0, 300], [.18, 700], [.32, 380]], { gain: .05, type: 'sine' }); },
+  /** Đồ khổng lồ rơi từ trên trời. */
+  drop: () => slide([[0, 1900], [.65, 260]], { gain: .16, type: 'sine', wobble: [8, 25] }),
   /** Dép vả cái chát. */
   slap: () => { noise(.07, 1900, 3.2); noise(.12, 700, 2.2); tone(190, 0, .14, .32, 'sine'); },
   /** Cà chua nát bét. */
@@ -182,6 +184,35 @@ const SOUNDS = {
   kiss: () => { slide([[0, 700], [.09, 1700], [.13, 2300]], { gain: .16, type: 'sine' }); noise(.04, 2600, .7, .13); tone(1175, .2, .5, .07, 'sine'); tone(1568, .28, .6, .07, 'sine'); },
   /** Cụng ly. */
   clink: () => { for (const [f, g] of [[2100, .13], [3350, .09], [4720, .06]]) { tone(f, 0, .7, g, 'sine'); tone(f * 1.04, .09, .6, g * .6, 'sine'); } noise(.03, 5000, .4); },
+  /** Dưa hấu vỡ đôi. */
+  melon: () => { tone(120, 0, .16, .35, 'sine'); noise(.05, 1400, 1.6); noise(.4, 900, .7, .06, 1.5); },
+  /** Sầu riêng đâm phập, kêu á. */
+  spike: () => { noise(.05, 2800, 1.8); tone(140, 0, .15, .3, 'sine'); slide([[0, 420], [.08, 760], [.4, 380]], { at: .12, gain: .5, wobble: [12, 40], formant: [900, 1400] }); },
+  /** Mắm tôm: bẹp rồi ọe. */
+  stink: () => { voice('splat'); slide([[0, 210], [.2, 150], [.6, 95]], { at: .3, gain: .7, wobble: [24, 30], formant: [550, 950] }); },
+  /** Cá quẫy hai cái. */
+  fish: () => [0, .13].forEach((at) => { noise(.06, 1300, 2, at); noise(.1, 500, 1.2, at + .02); tone(230, at, .08, .2, 'sine'); }),
+  /** Gà cao su kêu quéc. */
+  chicken: () => slide([[0, 620], [.08, 1180], [.3, 1050], [.55, 520]], { gain: .45, wobble: [31, 70], formant: [1200, 2500] }),
+  /** Chảo gõ đầu kêu boong. */
+  pan: () => { noise(.03, 3200, 1.2); for (const [f, g] of [[410, .2], [1093, .12], [1870, .07], [2790, .04]]) tone(f, 0, 1.1, g, 'sine'); },
+  /** Gạch rơi cốp, vụn rào rào. */
+  brick: () => { noise(.05, 1100, 2.4); tone(105, 0, .18, .4, 'sine'); for (let i = 0; i < 5; i++) noise(.03, some(1500, 3000), .5, .1 + i * .05); },
+  /** Bóng nước vỡ ào. */
+  splash: () => { noise(.03, 3500, 1.6); noise(.55, 1700, .9, .03, .8); for (let i = 0; i < 5; i++) { const f = some(500, 1100); slide([[0, f], [.07, f * 1.6]], { at: .2 + i * .08, gain: .08, type: 'sine' }); } },
+  /** Cuộn giấy bay phành phạch. */
+  paper: () => { for (let i = 0; i < 5; i++) noise(.05, some(2400, 3800), .6, i * .055); },
+  /** Tiền rơi: két mở cái keng. */
+  cash: () => { for (let i = 0; i < 4; i++) noise(.03, 4200, .4, i * .05); tone(1568, .22, .5, .1, 'sine'); tone(2093, .3, .7, .1, 'sine'); },
+  // ---------- biểu cảm ----------
+  /** Nhạc nhún nhảy ngắn. */
+  dance: () => [523, 659, 784, 659, 880, 784, 659, 784].forEach((f, i) => { tone(f, i * .16, .16, .1); if (i % 2 === 0) tone(131, i * .16, .14, .25, 'sine'); else noise(.04, 5200, .3, i * .16); }),
+  /** Khóc hu hu. */
+  cry: () => [0, .42, .84, 1.26].forEach((at, i) => slide([[0, 620 - i * 30], [.1, 760 - i * 40], [.34, 430 - i * 20]], { at, gain: .6, wobble: [9, 30], formant: [450, 1000] })),
+  /** Gõ mõ, chuông ngân. */
+  bow: () => { [0, .3, .6].forEach((at) => tone(620, at, .09, .3, 'sine')); tone(1046, .95, 1.4, .12, 'sine'); tone(2510, .95, .9, .04, 'sine'); },
+  /** Lêu lêu. */
+  tease: () => [0, .3, .6, .9].forEach((at, i) => slide([[0, i % 2 ? 520 : 660], [.12, i % 2 ? 640 : 820], [.24, i % 2 ? 500 : 640]], { at, gain: .55, wobble: [15, 40], formant: [500, 2100] })),
   /** Đập bàn cái rầm, ly chén rung theo. */
   slam: () => { slide([[0, 170], [.08, 70], [.35, 45]], { gain: .27, type: 'sine' }); noise(.12, 320, 1.5); for (let i = 0; i < 5; i++) tone(some(2200, 3600), .08 + i * .055, .1, .035, 'sine'); },
 };

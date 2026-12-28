@@ -54,9 +54,13 @@ export function resultSound(s, rnd = Math.random) {
 
 // ---------- ném đồ, máy chọc ghẹo, MC ----------
 /** Đồ ném được; hình và tiếng nằm ở public/props.js. */
-export const THROWS = { dep: 'Dép', cachua: 'Cà chua', trung: 'Trứng', hoa: 'Hoa', bia: 'Bia', cut: 'Cứt' };
+export const THROWS = {
+  dep: 'Dép', cachua: 'Cà chua', trung: 'Trứng', hoa: 'Hoa', bia: 'Bia', cut: 'Cứt',
+  duahau: 'Dưa hấu', banhkem: 'Bánh kem', saurieng: 'Sầu riêng', mamtom: 'Mắm tôm', ca: 'Cá', ga: 'Gà',
+  chao: 'Chảo', gach: 'Gạch', bongnuoc: 'Bóng nước', giay: 'Giấy', tim: 'Tim', tien: 'Tiền',
+};
 /** Món máy ném khi trả đũa. */
-export const REVENGE = ['dep', 'cachua', 'trung', 'cut'];
+export const REVENGE = ['dep', 'cachua', 'trung', 'cut', 'duahau', 'banhkem', 'saurieng', 'mamtom', 'ca', 'ga', 'chao', 'gach', 'bongnuoc', 'giay'];
 
 const BOT_LINES = {
   win: ['Ăn rồi, tối nay có phở!', 'Hay không bằng hên', 'Cho xin ít lộc nha', 'Dễ như ăn kẹo', 'Há há há!', 'Tiền về, tiền về!'],
@@ -67,7 +71,29 @@ const BOT_LINES = {
   chopped: ['Heo của tui!', 'Trời ơi con heo!', 'Nuôi heo cả ván đó…', 'Ác quá vậy!'],
 };
 export const botLine = (mood, rnd = Math.random) => pick(BOT_LINES[mood], rnd);
-export const kindly = (item) => item === 'hoa' || item === 'bia';
+/** Hình phạt cho người thua đậm nhất ván, mang tới hết ván sau; không đụng tới tiền. */
+export const PUNISH = { lonoi: 'Lọ nồi', nonrach: 'Nón rách', muiheo: 'Mũi heo' };
+/** Ai bị phạt: thua nhiều tiền nhất; bằng nhau thì bốc thăm. Không lặp lại kiểu vừa mang. */
+export function punished(players, rnd = Math.random) {
+  const low = Math.min(0, ...players.map((p) => p.delta));
+  if (!low) return null;
+  const p = pick(players.filter((q) => q.delta === low), rnd);
+  return { id: p.id, kind: pick(Object.keys(PUNISH).filter((k) => k !== p.punish), rnd) };
+}
+
+/** Động tác của nhân vật: tên nút, câu trong bong bóng, tiếng kèm theo. */
+export const EMOTES = {
+  mua: { name: 'Nhảy múa', text: 'Lắc lư nè!', fx: 'dance' },
+  khoc: { name: 'Khóc lóc', text: 'Hu hu hu…', fx: 'cry' },
+  lay: { name: 'Lạy', text: 'Con lạy cả bàn!', fx: 'bow' },
+  vo: { name: 'Vỗ bàn', text: 'Rầm rầm rầm!', fx: 'slam' },
+  leu: { name: 'Lêu lêu', text: 'Lêu lêu!', fx: 'tease' },
+};
+export const GANG = 3; // từng này người cùng ném một người thì đồ khổng lồ rơi xuống
+
+export const kindly = (item) => ['hoa', 'bia', 'tim', 'tien'].includes(item);
+/** Món nặng mùi: máy kêu thối. */
+export const smelly = (item) => ['cut', 'mamtom', 'saurieng'].includes(item);
 
 /** Câu MC đọc sau ván: chỉ khi có chuyện đáng nói. list: [{ name, delta, bet, streak, label }] */
 export function mcLine(list, rnd = Math.random) {

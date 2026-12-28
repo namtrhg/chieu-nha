@@ -122,13 +122,15 @@ export function suggest(cards, trick = null, must = null, danger = false) {
   return cheap ? best.cards : null;
 }
 
-const PLACE = { 1: [0], 2: [1, -1], 3: [1, 0, -1], 4: [2, 1, -1, -2] };
-export const RANK_NAMES = ['Nhất', 'Nhì', 'Ba', 'Bét'];
+const PLACE = { 1: [0], 2: [1, -1], 3: [1, 0, -1], 4: [2, 1, -1, -2], 5: [2, 1, 0, -1, -2], 6: [3, 2, 1, -1, -2, -3] };
+export const RANK_NAMES = ['Nhất', 'Nhì', 'Ba', 'Tư', 'Năm']; // người cuối luôn là Bét
+/** Một bộ bài chia đều: 4 người trở xuống 13 lá, 5 người 10 lá, 6 người 8 lá. */
+export const dealSize = (players) => Math.min(13, Math.floor(52 / players));
 const FLAT = 3; // cóng và tới trắng: mỗi người trả nhất 3 lần cược
 
 /** Một ván: chỉ giữ luật, không biết gì về mạng hay đồng hồ. */
 export class TienLen {
-  /** dealt: [[id, 13 lá], …] theo thứ tự ngồi; leader: người về nhất ván trước, nếu còn trong bàn. */
+  /** dealt: [[id, các lá], …] theo thứ tự ngồi; leader: người về nhất ván trước, nếu còn trong bàn. */
   constructor(dealt, leader = null) {
     this.order = dealt.map(([id]) => id);
     this.hands = new Map(dealt.map(([id, cards]) => [id, tlSort(cards)]));

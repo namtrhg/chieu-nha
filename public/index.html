@@ -32,6 +32,7 @@
       <label><input type="radio" name="game" value="xidach"><span>Xì dách</span></label>
       <label><input type="radio" name="game" value="tienlen"><span>Tiến lên</span></label>
     </fieldset>
+    <label class="check"><input type="checkbox" id="openRoom" checked><span>Hiện bàn ở sảnh, ai cũng vào được</span></label>
     <button type="submit" id="createBtn" class="primary" data-mode="create">Tạo bàn rủ bạn</button>
     <button type="submit" id="quickBtn" data-mode="quick">Vào bàn bất kỳ</button>
     <div class="codeRow">
@@ -41,6 +42,11 @@
     </div>
     <p id="lobbyError" role="alert"></p>
   </form>
+  <section id="rooms" aria-labelledby="roomsTitle">
+    <h2 id="roomsTitle">Bàn đang mở</h2>
+    <p id="roomsNote">Đang tìm bàn…</p>
+    <ul id="roomList"></ul>
+  </section>
   <button class="link" data-open="rules">Xem luật chơi</button>
 </main>
 
@@ -64,6 +70,7 @@
   </footer>
   <section id="chat" hidden aria-label="Nói chuyện">
     <div id="chatLog"></div>
+    <div id="emotes" role="group" aria-label="Động tác"></div>
     <div id="quickChat"></div>
     <form id="chatForm"><input id="chatInput" maxlength="120" placeholder="Nhắn cả bàn" aria-label="Tin nhắn"><button>Gửi</button></form>
   </section>
@@ -120,19 +127,21 @@
   </ul>
   <h3>Tiến lên miền Nam</h3>
   <ul>
-    <li>Mỗi người 13 lá, tối đa 4 người một ván. Bàn đông hơn thì ngồi luân phiên. Chủ bàn chọn mức cược trong Menu.</li>
+    <li>Tối đa 6 người một ván, dùng một bộ bài: 2 đến 4 người thì mỗi người 13 lá, 5 người 10 lá, 6 người 8 lá, lá thừa bỏ ra. Bàn đông hơn thì ngồi luân phiên. Chủ bàn chọn mức cược trong Menu.</li>
     <li>Từ nhỏ đến lớn: 3, 4 … K, Át, 2. Cùng số thì so chất: bích, tép, rô, cơ.</li>
     <li>Đánh lá lẻ, đôi, ba con, sảnh từ 3 lá, đôi thông từ 3 đôi, tứ quý. Bộ sau phải cùng loại, cùng số lá và lớn hơn. Đã bỏ lượt thì chờ hết vòng.</li>
     <li>Ván đầu, ai có lá nhỏ nhất đánh trước và phải đánh lá đó. Các ván sau, người về nhất đánh trước.</li>
     <li><b>Chặt</b>: 3 đôi thông chặt được một con 2. Tứ quý chặt được một con 2, đôi 2 và 3 đôi thông. 4 đôi thông chặt được cả tứ quý. Phải còn trong vòng mới được chặt.</li>
-    <li><b>Ăn thua</b>: 4 người thì nhất +2, nhì +1, ba −1, bét −2 lần cược. 3 người thì +1, 0, −1. 2 người thì +1, −1.</li>
+    <li><b>Ăn thua</b>: 6 người thì +3, +2, +1, −1, −2, −3 lần cược theo thứ tự về. 5 người thì +2, +1, 0, −1, −2. 4 người thì nhất +2, nhì +1, ba −1, bét −2. 3 người thì +1, 0, −1. 2 người thì +1, −1.</li>
     <li><b>Bị chặt</b> trả thêm: 2 đen 1 lần, 2 đỏ 2 lần, 3 đôi thông 3 lần, tứ quý 4 lần. Bị chặt chồng thì người cuối trả hết. <b>Thối</b> các bộ này khi hết ván cũng trả như vậy cho người về nhất, 4 đôi thông 5 lần.</li>
     <li><b>Cóng</b>: chưa đánh được lá nào khi có người về nhất, trả người đó 3 lần cược.</li>
-    <li><b>Tới trắng</b>: tứ quý 2, sảnh từ 3 đến Át, 5 đôi thông hoặc 6 đôi thì thắng ngay, mỗi người trả 3 lần cược.</li>
+    <li><b>Tới trắng</b>: tứ quý 2, sảnh từ 3 đến Át, 5 đôi thông hoặc 6 đôi thì thắng ngay, mỗi người trả 3 lần cược. 5 người thì chỉ có thể tới trắng bằng tứ quý 2 hoặc 5 đôi thông, 6 người thì chỉ bằng tứ quý 2.</li>
   </ul>
   <h3>Cách chơi</h3>
   <p>Tiến lên: chạm lá bài để chọn rồi bấm Đánh, hoặc bấm Gợi ý. 3 cây và xì dách: kéo lá bài từ mép để nặn từ từ, hoặc chạm một cái để lật ngay. Lỡ đặt nhầm thì bấm Đổi cược trước khi chia bài. Hết giờ mà chưa đặt cược thì nghỉ ván đó.</p>
-  <p>Chọc nhau: chạm vào một người để ném dép, cà chua, trứng, hoa hồng hay bia. Người lời nhất đội vương miện, người lỗ nhất có mây mưa trên đầu.</p>
+  <p>Tạo bàn thì bàn hiện ở sảnh cho mọi người thấy và vào chơi. Chỉ muốn chơi với bạn bè thì bỏ chọn “Hiện bàn ở sảnh” trước khi tạo rồi gửi link mời.</p>
+  <p>Chọc nhau: chạm vào một người để ném đồ: dép, cà chua, dưa hấu, sầu riêng, mắm tôm, gà cao su, hoa, tim… có 18 món. Người lời nhất đội vương miện, người lỗ nhất có mây mưa trên đầu.</p>
+  <p>Ném hội đồng: ba người cùng ném một người trong vài giây thì món đồ khổng lồ rơi từ trên trời xuống. Ai thua đậm nhất ván bị bôi lọ nồi, đội nón rách hoặc mọc mũi heo tới hết ván sau, không mất thêm tiền. Bấm Nói chuyện để nhân vật nhảy múa, khóc lóc, lạy, vỗ bàn hay lêu lêu.</p>
   <form method="dialog"><button class="primary">Đã hiểu</button></form>
 </dialog>
 <script type="module" src="/main.js"></script>
