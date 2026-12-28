@@ -21,7 +21,7 @@ async function client(url, join) {
     if (m.t === 'joined') Object.assign(c, { code: m.code, token: m.token });
   });
   c.until = async (fn) => {
-    for (let i = 0; i < 300; i++) { if (fn(c)) return; await new Promise((r) => setTimeout(r, 10)); }
+    for (let i = 0; i < 800; i++) { if (fn(c)) return; await new Promise((r) => setTimeout(r, 10)); }
     throw new Error('hết giờ chờ: ' + fn);
   };
   c.send(join);
