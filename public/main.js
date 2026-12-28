@@ -31,6 +31,7 @@ let selected = new Set();  // tiến lên: các lá đang chọn
 let book = { rows: [], history: [] };
 let draft = 0;             // số tiền đang chọn để đặt
 let remembered = false;    // đang hiện mức ván trước: chạm tờ tiền là chọn lại từ đầu
+let betAt = 0; // lúc vừa bấm Đặt cược
 let lastBet = +localStorage.getItem('lastBet') || 50000;
 let doors = Math.min(MAX_DOORS, Math.max(1, +localStorage.getItem('doors') || 1));
 let pending = '';          // đã gửi lệnh ở trạng thái này, khoá nút để khỏi bấm đúp
@@ -237,6 +238,7 @@ function statusText() {
   }
   if (s.phase === 'betting' && s.game === 'tienlen') return m.bet ? 'Chờ người khác vào ván' : 'Vào ván này không?';
   if (s.phase === 'betting') {
+    if (s.soon) return 'Đặt xong hết rồi, sắp chia bài';
     if (boss) return `Bạn là ${role().toLowerCase()}, chờ cả bàn đặt cược`;
     return m.bet ? 'Chờ người khác đặt cược' : `Đặt cược với ${role().toLowerCase()} ${banker}`;
   }
@@ -376,7 +378,13 @@ function renderHud() {
     })) });
     btn('Xoá', () => { draft = 0; remembered = false; renderHud(); }, { off: !draft });
     btn('Nghỉ ván', () => act({ t: 'skip' }));
-    btn('Đặt cược', () => { lastBet = draft; localStorage.setItem('lastBet', draft); act({ t: 'bet', amount: draft, doors: many }); }, { primary: true, off: !draft });
+    btn('Đặt cược', () => { lastBet = draft; localStorage.setItem('lastBet', draft); betAt = performance.now(); act({ t: 'bet', amount: draft, doors: many }); }, { primary: true, off: !draft });
+  } else if (s.phase === 'betting' && m.inRound && !boss) {
+    btn('Đổi cược', () => {
+      if (performance.now() - betAt < 600) return; // chạm đúp nút Đặt cược
+      draft = m.bet; remembered = true;
+      act({ t: 'unbet' });
+    });
   } else if (['peek', 'play', 'dealer'].includes(s.phase) && m.inRound && cur && !cur.shown) {
     if (hand && m.hands.length < 2) items.push({ hint: `Bài của bạn: ${hand.label}` });
     if (!open) btn('Lật nhanh', () => view.peelAll());

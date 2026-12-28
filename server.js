@@ -159,6 +159,7 @@ export function createGame({ times = {} } = {}) {
       switch (m.t) {
         case 'start': return room.start();
         case 'bet': return room.bet(player, m.amount, m.doors);
+        case 'unbet': return room.unbet(player);
         case 'skip': return room.skip(player);
         case 'show': return room.show(player);
         case 'hit': return room.hit(player, m.hand);

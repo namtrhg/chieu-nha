@@ -6,7 +6,7 @@ import { createGame } from '../server.js';
 import { Room, DEFAULT_TIMES } from '../room.js';
 import { TienLen, tlSort } from '../shared/tienlen.js';
 
-const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10], botFun: [5, 20], toss: 120 };
+const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10], botFun: [5, 20], toss: 120, undo: 60, rebet: 200 };
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 
 async function client(url, join) {
@@ -148,6 +148,7 @@ test('xì dách: 8 người đặt đủ 3 cửa vẫn đủ bài, chỉ số c�
     room.newRound();
     const con = room.players.filter((p) => p.id !== room.bankerId);
     con.forEach((p) => room.bet(p, 10000, 3));
+    room.deal(); // khỏi đợi mấy giây cho đổi cược
     if (room.phase === 'result') continue; // cái có xì dách
     assert.ok(con.every((p) => p.hands.length === 3));
     for (const bad of ['length', -1, 9, {}]) { room.hit(con[0], bad); room.stand(con[0], bad); }
@@ -221,6 +222,50 @@ test('tiến lên: chặt xong mà vòng đóng ngay vẫn báo được, có k�
   assert.equal(room.tl.trick, null);
   assert.equal(room.tl.turn, c.id);
   assert.deepEqual(got.findLast((m) => m.t === 'notice'), { t: 'notice', text: 'C chặt bằng tứ quý 6!', fx: 'chop', say: true });
+});
+
+test('đổi cược: rút lại được tới khi chia bài, cả bàn đặt xong thì chờ một chút', async (t) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ws = () => ({ readyState: 0, close() {} });
+  const room = new Room('TEST', { game: 'xidach', times, onEmpty() {} });
+  t.after(() => room.destroy());
+  for (const name of ['a', 'b', 'c']) room.add({ name, ws: ws() });
+  room.start();
+  const cai = room.banker, [x, y] = room.players.filter((p) => p !== cai);
+  room.bet(x, 50000, 3);
+  room.bet(y, 10000);
+  assert.ok(room.soon);
+  assert.equal(room.phase, 'betting');
+  room.unbet(cai); // cái không có cược để đổi
+  assert.ok(room.soon);
+  room.unbet(x);
+  assert.deepEqual([x.bet, x.doors, room.soon], [0, 1, null]);
+  await wait(100); // quá giờ chờ cũ mà vẫn chưa chia
+  assert.equal(room.phase, 'betting');
+  room.bet(x, 20000, 2);
+  assert.ok(room.soon);
+  await wait(100);
+  assert.equal(room.phase, 'play');
+  assert.deepEqual([x.bet, x.hands.length], [20000, 2]);
+  room.unbet(x); // chia rồi thì thôi
+  assert.equal(x.bet, 20000);
+});
+
+test('đổi cược sát giờ: được thêm giờ đúng một lần', (t) => {
+  const room = new Room('TEST', { game: 'bacay', times: DEFAULT_TIMES, onEmpty() {} });
+  t.after(() => room.destroy());
+  for (const name of ['a', 'b', 'c']) room.add({ name, ws: { readyState: 0, close() {} } });
+  room.start();
+  const x = room.players.find((p) => p !== room.banker);
+  const left = () => room.deadline - Date.now();
+  room.bet(x, 50000);
+  room.dealIn(1000, room.total);
+  room.unbet(x);
+  assert.ok(left() > 9000);
+  room.bet(x, 50000);
+  room.dealIn(1000, room.total);
+  room.unbet(x);
+  assert.ok(left() <= 1000);
 });
 
 test('không đặt cược thì nghỉ ván, không bị ghi sổ', async (t) => {

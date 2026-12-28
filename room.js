@@ -14,6 +14,8 @@ export const DEFAULT_TIMES = {
   deal: 2500,  // tiến lên: chờ chia xong 13 lá mới tính giờ
   grace: 300000, // điện thoại hay khoá màn hình: giữ chỗ 5 phút
   botBet: [800, 3000], botShow: [5000, 12000], botAct: [1200, 2600], botFun: [900, 2200],
+  undo: 3000,   // cả bàn đặt xong: chờ chừng này mới chia, để ai lỡ tay còn đổi cược
+  rebet: 10000, // đổi cược sát giờ: lần đầu được ít nhất chừng này để đặt lại
   toss: 800, // mỗi người ném cách nhau ít nhất chừng này
 };
 const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', result: 'result' };
@@ -31,6 +33,7 @@ export class Room {
     this.lastWinner = null;
     this.deadline = 0;
     this.total = 0;
+    this.soon = null; // sắp chia bài: giữ { deadline, total } của giờ đặt cược để trả lại nếu có người đổi
     this.timer = null;
     this.botTimers = new Set();
     this.funTimers = new Set();
@@ -60,7 +63,7 @@ export class Room {
 
   blank() {
     // hands: các tay bài đang giữ; xì dách đặt nhiều cửa thì có nhiều tay
-    return { bet: 0, doors: 1, hands: null, inRound: false, delta: 0 };
+    return { bet: 0, doors: 1, redone: false, hands: null, inRound: false, delta: 0 };
   }
 
   addBot() {
@@ -138,6 +141,7 @@ export class Room {
     clearTimeout(this.timer);
     this.clearBots();
     this.phase = phase;
+    this.soon = null;
     const base = this.times[PHASE_TIME[phase]] || 0;
     const ms = this.total = base && base + extra;
     this.deadline = ms ? Date.now() + ms : 0;
@@ -199,6 +203,36 @@ export class Room {
     if (this.game === 'xidach' && Number.isInteger(doors)) p.doors = Math.min(MAX_DOORS, Math.max(1, doors));
     this.broadcast();
     this.checkProgress();
+  }
+
+  /** Đổi cược: rút lại tiền đã đặt khi chưa chia bài. Tiến lên có mức chung nên không cần. */
+  unbet(p) {
+    if (this.phase !== 'betting' || !this.rules.role || !p.inRound || p.id === this.bankerId || !p.bet) return;
+    const now = Date.now(), was = this.soon || this;
+    const left = Math.max(was.deadline - now, p.redone ? 0 : this.times.rebet); // chỉ thêm giờ một lần, khỏi câu giờ
+    Object.assign(p, { bet: 0, doors: 1, redone: true });
+    const total = was.total;
+    this.soon = null;
+    this.dealIn(left, total);
+    this.broadcast();
+    this.checkProgress();
+  }
+
+  dealIn(ms, total) {
+    clearTimeout(this.timer);
+    this.deadline = Date.now() + ms;
+    this.total = total;
+    this.timer = setTimeout(() => this.deal(), ms);
+  }
+
+  /** Cả bàn đã đặt: chia luôn nếu không ai cần đổi, không thì chờ một chút. */
+  dealSoon() {
+    if (this.soon) return;
+    if (!this.rules.role || !this.active.some((p) => p.bet && p.ws)) return this.deal();
+    this.soon = { deadline: this.deadline, total: this.total };
+    const ms = Math.min(this.times.undo, Math.max(0, this.deadline - Date.now()));
+    this.dealIn(ms, this.times.undo);
+    this.broadcast();
   }
 
   skip(p) {
@@ -427,7 +461,7 @@ export class Room {
     const away = (p) => !p.bot && !p.ws;
     const isBanker = (p) => p.id === this.bankerId;
     if (this.phase === 'betting') {
-      if (active.every((p) => p.bet || isBanker(p) || away(p))) this.deal();
+      if (active.every((p) => p.bet || isBanker(p) || away(p))) this.dealSoon();
     } else if (this.phase === 'peek') {
       if (active.every((p) => p.hands[0].shown || away(p))) this.finish();
     } else if (this.phase === 'play') {
@@ -546,7 +580,7 @@ export class Room {
   viewFor(me) {
     return {
       t: 'state', code: this.code, game: this.game, nextGame: this.nextGame, phase: this.phase, round: this.round,
-      left: Math.max(0, this.deadline - Date.now()), total: this.total,
+      left: Math.max(0, this.deadline - Date.now()), total: this.total, soon: !!this.soon,
       stake: this.stake, nextStake: this.nextStake,
       tl: this.tl && this.viewTienLen(),
       bankerId: this.bankerId, nextBankerId: this.phase === 'result' && this.rules.role ? this.nextBankerId : null,
