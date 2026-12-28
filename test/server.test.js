@@ -533,3 +533,19 @@ test('sảnh chỉ liệt kê bàn công khai còn người', async (t) => {
   for (let i = 0; i < 100 && g.rooms.has(open.code); i++) await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(await rooms(), []);
 });
+
+test('tin sai kiểu không làm sập máy chủ, trang dò được đường truyền', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'ping' });
+  await a.until((c) => c.log.some((m) => m.t === 'pong'));
+  const bad = { toString: 1 };
+  a.send({ t: 'resume', code: bad, token: bad });
+  a.send({ t: 'join', mode: 'code', code: bad });
+  await a.until((c) => c.log.filter((m) => m.t === 'error').length === 2);
+  a.send({ t: 'join', mode: 'create', name: bad, game: bad });
+  await a.until((c) => c.state);
+  assert.match(a.state.players[0].name, /^Khách /);
+  for (const m of [{ t: 'setGame', game: bad }, { t: 'chat', text: bad }, { t: 'throw', id: bad, item: bad }, { t: 'emote', kind: bad }, { t: 'setStake', amount: bad }]) a.send(m);
+  a.send({ t: 'chat', text: 'còn sống' });
+  await a.until((c) => c.log.some((m) => m.t === 'chat' && m.text === 'còn sống'));
+});

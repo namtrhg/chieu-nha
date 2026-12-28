@@ -172,6 +172,7 @@ export class Room {
   }
 
   setGame(game) {
+    if (typeof game !== 'string') return;
     if (!Object.hasOwn(GAMES, game)) return;
     this.nextGame = game;
     if (this.phase === 'waiting') this.game = game;

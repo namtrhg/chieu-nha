@@ -2,9 +2,21 @@
 import { makeMusic } from './music.js';
 
 let ctx = null, out = null;
+let fx = null; // riêng tiếng động, để chỉnh to nhỏ không dính tới nhạc
 let duck = null; // hạ mọi tiếng trong game khi MC đang nói
 let bus = null; // đang phát lệch trái/phải thì tiếng đi qua đây
-const sink = () => bus || out;
+const sink = () => bus || fx;
+// âm lượng người chơi chọn, 0 tới 100
+const saved = (key, def) => { const v = parseInt(localStorage.getItem(key), 10); return v >= 0 && v <= 100 ? v : def; };
+export const volume = { music: saved('musicVol', 50), fx: saved('fxVol', 80) };
+const FULL = { music: .9, fx: 1.5625 }; // mức mặc định của tiếng động đúng bằng 1
+const gainOf = (kind) => FULL[kind] * (volume[kind] / 100) ** 2; // tai nghe theo bình phương thì thanh kéo mới đều
+export function setVolume(kind, v) {
+  volume[kind] = v;
+  localStorage.setItem(`${kind}Vol`, v);
+  if (kind === 'fx') fx?.gain.setTargetAtTime(gainOf('fx'), ctx.currentTime, .03);
+  else if (musicOn) musicLevel(gainOf('music'));
+}
 export let enabled = localStorage.getItem('sound') !== 'off';
 export function toggle() {
   enabled = !enabled;
@@ -21,6 +33,9 @@ function attach(c) {
   const limit = ctx.createDynamicsCompressor();
   limit.threshold.value = -8; limit.ratio.value = 12;
   duck = ctx.createGain();
+  fx = ctx.createGain();
+  fx.gain.value = gainOf('fx');
+  fx.connect(out);
   out.connect(duck).connect(limit).connect(ctx.destination);
 }
 addEventListener('pointerdown', () => { if (!ctx) { attach(new AudioContext()); loadFiles(); startMusic(); wakeVoice(); } ctx.resume(); }, { capture: true });
@@ -223,29 +238,30 @@ const lastAt = {};
 export function play(name, pan = 0) {
   if (!enabled || !ctx || ctx.state !== 'running' || ctx.currentTime - (lastAt[name] ?? -1) < .04) return;
   lastAt[name] = ctx.currentTime;
-  if (pan) { bus = ctx.createStereoPanner(); bus.pan.value = pan; bus.connect(out); }
+  if (pan) { bus = ctx.createStereoPanner(); bus.pan.value = pan; bus.connect(fx); }
   voice(name);
   bus = null;
 }
 
 // ---------- nhạc nền ----------
-const MUSIC = .4;
 export let musicOn = localStorage.getItem('music') !== 'off';
 export let hurry = false;
 export const setHurry = (v) => { hurry = v; };
+let calm = true; // đang ở sảnh
+export const setCalm = (v) => { calm = v; };
 let tune = null, tuneGain = null;
 const musicLevel = (v) => tuneGain?.gain.setTargetAtTime(v, ctx.currentTime, .15);
 function startMusic() {
   tuneGain = ctx.createGain();
-  tuneGain.gain.value = musicOn ? MUSIC : 0;
+  tuneGain.gain.value = musicOn ? gainOf('music') : 0;
   tuneGain.connect(out);
   tune = makeMusic(ctx, tuneGain);
-  setInterval(() => { if (musicOn && enabled && !document.hidden && ctx.state === 'running') tune.fill(ctx.currentTime + .8, hurry); }, 250);
+  setInterval(() => { if (musicOn && enabled && !document.hidden && ctx.state === 'running') tune.fill(ctx.currentTime + .8, { hurry, calm }); }, 250);
 }
 export function toggleMusic() {
   musicOn = !musicOn;
   localStorage.setItem('music', musicOn ? 'on' : 'off');
-  musicLevel(musicOn ? MUSIC : 0);
+  musicLevel(musicOn ? gainOf('music') : 0);
   return musicOn;
 }
 
@@ -286,11 +302,11 @@ export function say(text) {
 }
 
 /** Để kiểm tra: dựng một tiếng ra mảng mẫu, không phát loa. */
-export async function render(name, seconds = 3) {
-  const old = [ctx, out, duck], c = new OfflineAudioContext(1, 44100 * seconds, 44100);
+export async function render(name, seconds = 3, mood = {}) {
+  const old = [ctx, out, duck, fx], c = new OfflineAudioContext(1, 44100 * seconds, 44100);
   attach(c); out.gain.value = 1;
   await loadFiles();
-  if (name === 'music') { const g = ctx.createGain(); g.gain.value = MUSIC; g.connect(out); makeMusic(ctx, g).fill(seconds); } else voice(name);
-  [ctx, out, duck] = old;
+  if (name === 'music') { const g = ctx.createGain(); g.gain.value = gainOf('music'); g.connect(out); makeMusic(ctx, g).fill(seconds, mood); } else voice(name);
+  [ctx, out, duck, fx] = old;
   return (await c.startRendering()).getChannelData(0);
 }

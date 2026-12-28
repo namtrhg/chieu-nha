@@ -38,6 +38,7 @@ let doors = Math.min(MAX_DOORS, Math.max(1, +localStorage.getItem('doors') || 1)
 let pending = '';          // đã gửi lệnh ở trạng thái này, khoá nút để khỏi bấm đúp
 let wake = null;
 let retry = null;
+let heardAt = 0;           // lần cuối nghe thấy máy chủ
 
 try { session = JSON.parse(sessionStorage.getItem('session')); } catch { /* bỏ qua */ }
 $('name').value = localStorage.getItem('name') || '';
@@ -55,9 +56,10 @@ if (invite) {
 const send = (m) => ws?.readyState === 1 && ws.send(JSON.stringify(m));
 function connect(first) {
   clearTimeout(retry);
+  heardAt = Date.now();
   const s = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   s.onopen = () => send(first);
-  s.onmessage = (e) => s === ws && receive(JSON.parse(e.data));
+  s.onmessage = (e) => { if (s === ws) { heardAt = Date.now(); receive(JSON.parse(e.data)); } };
   s.onclose = (e) => {
     if (s !== ws) return;
     ws = null;
@@ -68,6 +70,20 @@ function connect(first) {
     } else if (!state) lobbyError('Không kết nối được máy chủ. Thử lại sau.');
   };
 }
+function reconnect() {
+  const old = ws;
+  $('offline').hidden = false;
+  connect({ t: 'resume', ...session }); // thay ws trước rồi mới đóng, để onclose của kết nối cũ không chen vào
+  old?.close();
+}
+// Đổi Wi-Fi sang 4G hay mất sóng thì trình duyệt có khi mấy phút không báo đứt: tự hỏi thăm, im quá lâu thì vào lại
+setInterval(() => {
+  if (!ws || document.hidden) return;
+  if (Date.now() - heardAt < 12000) { send({ t: 'ping' }); return; }
+  if (session) reconnect();
+  else { const s = ws; ws = null; s.close(); lobbyError('Không kết nối được máy chủ. Thử lại sau.'); }
+}, 4000);
+addEventListener('online', () => { if (session) reconnect(); });
 function receive(m) {
   if (m.t === 'joined') {
     session = { code: m.code, token: m.token };
@@ -76,6 +92,7 @@ function receive(m) {
     history.replaceState(null, '', `?ban=${m.code}`);
     $('offline').hidden = true;
     document.body.classList.remove('in-lobby');
+    sound.setCalm(false);
     keepAwake();
   } else if (m.t === 'state') onState(m);
   else if (m.t === 'book') { book = m; if ($('book').open) renderBook(); }
@@ -103,6 +120,7 @@ function toLobby(error = '') {
   $('labels').replaceChildren(); tags.clear();
   $('banner').className = '';
   document.body.classList.add('in-lobby');
+  sound.setCalm(true);
   lobbyError(error);
   loadRooms();
   view.showLobby();
@@ -242,7 +260,7 @@ function nag() {
   nagged = key;
   sound.play('crickets');
 }
-function alertTurn() { sound.play('turn'); navigator.vibrate?.(60); }
+function alertTurn() { sound.play('turn'); buzz(60); }
 
 function showBanner() {
   const m = me();
@@ -257,7 +275,7 @@ function showBanner() {
   b.append(el('em', '', quip(m.delta, stake)));
   b.className = 'on';
   const fx = resultSound(state);
-  setTimeout(() => { sound.play(fx); if (m.delta > 0) view.confetti(m.delta >= 3 * stake ? 220 : 80); if (m.delta > 0) navigator.vibrate?.([40, 60, 40]); }, 1000 * (1 + view.dealLeft()));
+  setTimeout(() => { sound.play(fx); if (m.delta > 0) view.confetti(m.delta >= 3 * stake ? 220 : 80); if (m.delta > 0) buzz([40, 60, 40]); }, 1000 * (1 + view.dealLeft()));
 }
 
 const lockKey = () => { const m = me(); return `${state.round}${state.phase}|${m.hands.map((h) => [h.count, h.shown, h.done])}|${m.bet}|${m.inRound}|${state.tl?.turn}|${state.tl?.trick?.cards}`; };
@@ -700,7 +718,7 @@ function onHit(id, h, giant) {
   if (giant) word('Hội đồng!', innerWidth / 2, innerHeight * .28, true);
   if (id === state?.me) {
     word(h.word, innerWidth / 2, innerHeight * .42, true);
-    navigator.vibrate?.(80);
+    buzz(80);
     if (h.stain == null) return;
     const s = el('div', 'stain');
     s.innerHTML = splat(h);
@@ -716,7 +734,7 @@ function onHit(id, h, giant) {
 // ---------- linh tinh ----------
 function onNotice(m) {
   const show = () => { toast(m.text); if (m.fx) sound.play(m.fx); if (m.say) setTimeout(() => sound.say(m.text), m.fx ? 1100 : 0); }; // tiếng động xong MC mới nói
-  if (m.fx === 'chop') { view.shake(1); word('CHẶT!', innerWidth / 2, innerHeight * .4, true); navigator.vibrate?.([60, 40, 120]); }
+  if (m.fx === 'chop') { view.shake(1); word('CHẶT!', innerWidth / 2, innerHeight * .4, true); buzz([60, 40, 120]); }
   if (!m.late) return show();
   const code = state?.code;
   setTimeout(() => { if (state && state.code === code) show(); }, 1000 * (2.6 + view.dealLeft())); // sau tiếng thắng thua
@@ -729,7 +747,6 @@ function toast(text, ms = 2800) {
   toastTimer = setTimeout(() => $('toast').classList.remove('on'), ms);
 }
 $('copyBtn').onclick = copyInvite;
-const paintSound = () => { $('soundBtn').textContent = `Tiếng: ${sound.enabled ? 'bật' : 'tắt'}`; $('soundBtn').setAttribute('aria-pressed', sound.enabled); };
 // Điện thoại khoá màn hình hay chuyển app: vào lại ngay khi mở ra
 async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* không bắt buộc */ } }
 let hiddenAt = 0;
@@ -737,23 +754,35 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (!session) return;
   keepAwake();
-  if (ws?.readyState !== 1 || Date.now() - hiddenAt > 15000) {
-    const old = ws;
-    connect({ t: 'resume', ...session });
-    old?.close();
-  }
+  if (ws?.readyState !== 1 || Date.now() - hiddenAt > 15000) reconnect();
+  else heardAt = Date.now(); // lúc ẩn không hỏi thăm, đừng tính là im lặng
 });
-const paintMore = () => {
-  $('musicBtn').textContent = `Nhạc nền: ${sound.musicOn ? 'bật' : 'tắt'}`; $('musicBtn').setAttribute('aria-pressed', sound.musicOn);
-  $('mcBtn').textContent = `MC đọc: ${sound.mcOn ? 'bật' : 'tắt'}`; $('mcBtn').setAttribute('aria-pressed', sound.mcOn);
-  $('mcBtn').hidden = !sound.hasMc(); // máy không có giọng tiếng Việt thì thôi
-};
-$('musicBtn').onclick = () => { sound.toggleMusic(); paintMore(); };
-$('mcBtn').onclick = () => { if (sound.toggleMc()) sound.say('Xin chào cả bàn!'); paintMore(); };
-sound.onVoices(paintMore);
-paintMore();
-$('soundBtn').onclick = () => { sound.toggle(); paintSound(); };
-paintSound();
+// ---------- cài đặt ----------
+const canBuzz = 'vibrate' in navigator && matchMedia('(pointer: coarse)').matches;
+let buzzOn = localStorage.getItem('buzz') !== 'off';
+function buzz(pattern) { if (buzzOn) navigator.vibrate?.(pattern); }
+function paintSettings() {
+  $('setSound').checked = sound.enabled;
+  $('setMusic').checked = sound.musicOn;
+  $('setMc').checked = sound.mcOn;
+  $('setBuzz').checked = buzzOn;
+  $('musicVol').value = sound.volume.music;
+  $('fxVol').value = sound.volume.fx;
+  // tắt cái trên thì cái dưới có chỉnh cũng không nghe thấy gì
+  for (const id of ['setMusic', 'fxVol', 'setMc']) $(id).disabled = !sound.enabled;
+  $('musicVol').disabled = !sound.enabled || !sound.musicOn;
+  $('mcRow').hidden = !sound.hasMc(); // máy không có giọng tiếng Việt thì thôi
+  $('buzzRow').hidden = !canBuzz;
+}
+$('setSound').onchange = () => { sound.toggle(); paintSettings(); };
+$('setMusic').onchange = () => { sound.toggleMusic(); paintSettings(); };
+$('setMc').onchange = () => { if (sound.toggleMc()) sound.say('Xin chào cả bàn!'); };
+$('setBuzz').onchange = () => { buzzOn = !buzzOn; localStorage.setItem('buzz', buzzOn ? 'on' : 'off'); buzz(60); };
+$('musicVol').oninput = (e) => sound.setVolume('music', +e.target.value);
+$('fxVol').oninput = (e) => sound.setVolume('fx', +e.target.value);
+$('fxVol').onchange = () => sound.play('chip'); // nghe thử mức vừa chọn
+sound.onVoices(paintSettings);
+paintSettings();
 document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => $(b.dataset.open).showModal(); });
 
 view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard, onPoke: openToss, onHit, onPunish });

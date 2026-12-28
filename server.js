@@ -75,7 +75,7 @@ async function serveStatic(req, res) {
   }
 }
 
-const clean = (s, max) => String(s ?? '').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max);
+const clean = (s, max) => (typeof s === 'string' ? s : '').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 const seatsOf = (game) => GAMES[game].seats || MAX_PLAYERS;
 
@@ -132,7 +132,11 @@ export function createGame({ times = {} } = {}) {
       reply({ t: 'joined', code: room.code, token: player.token, lan: ip && `http://${ip}:${server.address().port}` });
     };
 
+    // Một tin hỏng không được làm sập máy chủ: sập là mọi bàn cùng rớt và mất sổ
     ws.on('message', (raw) => {
+      try { onMessage(raw); } catch (e) { console.error('Tin gây lỗi:', e); }
+    });
+    function onMessage(raw) {
       const now = Date.now();
       budget = Math.min(20, budget + (now - refill) / 100);
       refill = now;
@@ -141,10 +145,11 @@ export function createGame({ times = {} } = {}) {
       let m;
       try { m = JSON.parse(raw); } catch { return; }
       if (!m || typeof m !== 'object') return;
+      if (m.t === 'ping') return reply({ t: 'pong' }); // trang tự dò xem đường truyền còn sống không
 
       if (!player) {
         if (m.t === 'resume') {
-          const r = rooms.get(String(m.code));
+          const r = rooms.get(clean(m.code, 8));
           const p = r?.players.find((q) => !q.bot && !q.left && q.token === m.token);
           if (!p) return fail('Bàn cũ đã đóng.', true);
           room = r; player = p;
@@ -154,7 +159,7 @@ export function createGame({ times = {} } = {}) {
         }
         if (m.t !== 'join') return;
         const name = clean(m.name, 16) || `Khách ${randomInt(100, 1000)}`;
-        const game = Object.hasOwn(GAMES, m.game) ? m.game : 'bacay';
+        const game = Object.hasOwn(GAMES, clean(m.game, 10)) ? m.game : 'bacay';
         let target;
         if (m.mode === 'create') target = newRoom(m.open === true, game);
         else if (m.mode === 'quick') {
@@ -203,7 +208,7 @@ export function createGame({ times = {} } = {}) {
           r.leave(p);
         }
       }
-    });
+    }
 
     ws.on('close', () => player && room.disconnect(player, ws));
   });

@@ -47,7 +47,7 @@
     <p id="roomsNote">Đang tìm bàn…</p>
     <ul id="roomList"></ul>
   </section>
-  <button class="link" data-open="rules">Xem luật chơi</button>
+  <div class="links"><button class="link" data-open="rules">Xem luật chơi</button><button class="link" data-open="settings">Cài đặt</button></div>
 </main>
 
 <div id="game">
@@ -99,9 +99,19 @@
     <div id="stakeMenu"></div>
     <div class="row"><button id="addBot">Thêm máy</button><button id="removeBot">Bớt máy</button></div>
   </div>
-  <div class="row"><button id="soundBtn" aria-pressed="true"></button><button id="musicBtn" aria-pressed="true"></button></div>
-  <div class="row"><button id="mcBtn" aria-pressed="true"></button><button data-open="rules">Luật chơi</button></div>
+  <div class="row"><button data-open="settings">Cài đặt</button><button data-open="rules">Luật chơi</button></div>
   <form method="dialog"><button class="primary">Đóng</button></form>
+</dialog>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">Cài đặt</h2>
+  <label class="set"><span>Âm thanh</span><input type="checkbox" role="switch" id="setSound"></label>
+  <label class="set"><span>Nhạc nền</span><input type="checkbox" role="switch" id="setMusic"></label>
+  <label class="set"><span>Âm lượng nhạc</span><input type="range" id="musicVol" min="0" max="100" step="5"></label>
+  <label class="set"><span>Âm lượng tiếng động</span><input type="range" id="fxVol" min="0" max="100" step="5"></label>
+  <label class="set" id="mcRow"><span>MC đọc kết quả</span><input type="checkbox" role="switch" id="setMc"></label>
+  <label class="set" id="buzzRow"><span>Rung máy</span><input type="checkbox" role="switch" id="setBuzz"></label>
+  <form method="dialog"><button class="primary">Xong</button></form>
 </dialog>
 
 <dialog id="rules">
