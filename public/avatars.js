@@ -21,7 +21,7 @@ function mesh(geo, material, x = 0, y = 0, z = 0) {
   return m;
 }
 
-const LOOKS = [
+export const LOOKS = [
   { shirt: 0x2f7f79, skin: 0xe8b488, hat: 'non' },
   { shirt: 0xc4532d, skin: 0xd79c6c, hat: 'khan' },
   { shirt: 0xe0a93e, skin: 0xf0c49c, hat: 'bun' },

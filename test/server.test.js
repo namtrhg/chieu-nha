@@ -539,7 +539,7 @@ test('healthz, nén gzip, không lộ file ngoài thư mục công khai', async 
   assert.equal((await fetch(`${base}/healthz`)).status, 200);
   const page = await fetch(base);
   assert.equal(page.headers.get('content-encoding'), 'gzip');
-  assert.match(await page.text(), /Chiếu Nhà/);
+  assert.match(await page.text(), /Xóm Quậy/);
   const pic = await fetch(`${base}/panda/hai.jpg`);
   assert.deepEqual(['content-type', 'content-encoding', 'cache-control'].map((h) => pic.headers.get(h)), ['image/jpeg', null, 'public, max-age=86400']);
   const plain = await fetch(base, { headers: { 'Accept-Encoding': 'identity' } });
@@ -1454,7 +1454,7 @@ test('SEO: phục vụ robots, sitemap, ảnh xem trước; link mời không b�
   const html = await (await get('/?ban=ABCD')).text();
   assert.ok(!/rel="canonical"|og:url/.test(html), 'thẻ trong HTML sẽ kéo link mời về trang chủ');
   for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card']) assert.ok(html.includes(tag), tag);
-  assert.equal(JSON.parse(html.split('application/ld+json">')[1].split('</script>')[0]).name, 'Chiếu Nhà');
+  assert.equal(JSON.parse(html.split('application/ld+json">')[1].split('</script>')[0]).name, 'Xóm Quậy');
 });
 
 test('thần bài nhập: chỉ 3 cây và xì dách, không lộ bài, ván mới thì hết', () => {

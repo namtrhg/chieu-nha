@@ -127,6 +127,8 @@ export function createGame({ times = {} } = {}) {
     let player = null;
     let budget = 20; // chống spam: tối đa ~10 tin/giây
     let refill = Date.now();
+    let keys = 30; // phím đua gửi ~20 tin/giây, có ngăn riêng để không đụng ngăn chống spam
+    let keysRefill = refill;
     ws.alive = true;
     ws.on('pong', () => { ws.alive = true; });
     ws.on('error', () => {});
@@ -143,12 +145,18 @@ export function createGame({ times = {} } = {}) {
     });
     function onMessage(raw) {
       const now = Date.now();
+      let m;
+      try { m = JSON.parse(raw); } catch { m = null; }
+      if (m?.t === 'ri') {
+        keys = Math.min(30, keys + (now - keysRefill) * .03);
+        keysRefill = now;
+        if (keys >= 1 && player && !player.left && player.ws === ws) { keys--; room.race?.input(player.id, m); }
+        return;
+      }
       budget = Math.min(20, budget + (now - refill) / 100);
       refill = now;
       if (budget < 1) return;
       budget--;
-      let m;
-      try { m = JSON.parse(raw); } catch { return; }
       if (!m || typeof m !== 'object') return;
       if (m.t === 'ping') return reply({ t: 'pong' }); // trang tự dò xem đường truyền còn sống không
 
@@ -187,8 +195,12 @@ export function createGame({ times = {} } = {}) {
 
       if (player.left || player.ws !== ws) return;
       const isHost = room.host === player;
+      // đang đua thì chuyện quanh bàn (đi dạo, ném đồ...) gác lại
+      if (room.racing && player.inRound && !['chat', 'leave', 'setGame', 'setSpice', 'resetBook'].includes(m.t)) return;
       switch (m.t) {
         case 'start': return room.start();
+        case 'ready': return room.setReady(player, m.on);
+        case 'lobby': return isHost && room.toLobby();
         case 'bet': return m.bets ? room.betFaces(player, m.bets) : room.bet(player, m.amount, m.doors);
         case 'unbet': return room.unbet(player);
         case 'skip': return room.skip(player);
@@ -202,6 +214,7 @@ export function createGame({ times = {} } = {}) {
         case 'co': return room.ctyDo(player, m.a, m.cell);
         case 'setStake': return isHost && room.setStake(m.amount);
         case 'setGame': return isHost && room.setGame(m.game);
+        case 'setMap': return isHost && room.setMap(m.map);
         case 'setSpice': return isHost && room.setSpice(m.level);
         case 'resetBook': return isHost && room.resetBook();
         case 'addBot': return void (isHost && room.addBot());
@@ -275,7 +288,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     server.listen(++port);
   });
   server.on('listening', () => {
-    console.log(`Chiếu Nhà đang chạy: http://localhost:${port}`);
+    console.log(`Xóm Quậy đang chạy: http://localhost:${port}`);
     const ip = !PRODUCTION && lanIp();
     if (ip) console.log(`Máy khác cùng Wi-Fi:   http://${ip}:${port}`);
   });

@@ -221,13 +221,13 @@ export function makeDecor({ scene, calm, glow }) {
   for (const x of [-2.7, 2.7]) {
     put(gate, box(.85, .35, .85), stone, x, .17, 0);
     put(gate, cyl(.28, .32, 3.6, 16), lacquer, x, 2.1, 0);
-    put(gate, box(.75, 2.9, .06), new THREE.MeshBasicMaterial({ map: banner(x < 0 ? 'Chiếu trải đón bạn hiền' : 'Bài chia vui cả xóm', true), color: 0xd8d8d8 }), x, 2.05, .36);
+    put(gate, box(.75, 2.9, .06), new THREE.MeshBasicMaterial({ map: banner(x < 0 ? 'Cổng mở đón bạn hiền' : 'Quậy tưng vui cả xóm', true), color: 0xd8d8d8 }), x, 2.05, .36);
     const hang = put(gate, ball, redBulb, x * .7, 3.15, .25);
     hang.scale.set(.32, .27, .32);
     put(gate, cyl(.012, .012, .5, 6), gilt, x * .7, 3.6, .25);
   }
   put(gate, box(6.4, .3, .55), wood, 0, 3.95, 0);
-  put(gate, box(3.4, .95, .12), new THREE.MeshBasicMaterial({ map: banner('CHIẾU NHÀ', false), color: 0xe4e4e4 }), 0, 4.62, .3);
+  put(gate, box(3.4, .95, .12), new THREE.MeshBasicMaterial({ map: banner('XÓM QUẬY', false), color: 0xe4e4e4 }), 0, 4.62, .3);
   for (const [w, y, d] of [[7.4, 5.3, 1.7], [4.8, 6, 1.15]]) { // hai tầng mái cong đầu đao
     put(gate, box(w, .18, d), ridge, 0, y - .14, 0);
     for (const s of [-1, 1]) {

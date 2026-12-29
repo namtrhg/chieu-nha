@@ -256,7 +256,7 @@ let dealEnd = 0;
 let meId = null;
 let clock = 0;
 let mode = 'lobby';
-let lobbyCards = [];
+let lobbyToys = [];
 const hooks = { onPeel() {}, onTap() {}, onPoke() {}, onHit() {}, onPunish() {}, sound() {}, onInspect() {}, onGrand() {} };
 // thần bài nhập: ai đang được nhập, và màn lật bài của người đó { id, t0, reveal, till, good }
 let spirit = null, drama = null, staged = null, dim = 0;
@@ -701,20 +701,39 @@ export function showLobby() {
   baucua?.root.removeFromParent(); baucua = null;
   typhu?.root.removeFromParent(); typhu = null;
   corners?.clear();
-  if (!lobbyCards.length) {
-    lobbyCards = [39, 26, 13].map((face, i) => {
-      const c = new Card();
-      c.setFace(face);
-      c.flip = c.flipTo = 1;
-      c.target = () => {
-        const a = (1 - i) * .3;
-        c.tp.set(-Math.sin(a) * 1.7, 1.35 + Math.cos(a) * 1.7 - 1.2 + Math.sin(clock * 1.1 + i * .5) * .05, i * .03);
-        c.tq.setFromAxisAngle(new THREE.Vector3(0, 0, 1), a);
-        c.ts = 2;
-      };
-      return c;
-    });
-  }
+  if (!lobbyToys.length) lobbyToys = TOYS.map(lobbyToy);
+}
+
+// đồ chơi lơ lửng ngoài sảnh: mỗi trò một huy hiệu, xếp thành vòng cung trên chiếu
+const TOYS = [['🏘️', '#2f8a57'], ['🦀', '#c4591b'], ['🏁', '#c8324f'], ['🐷', '#2b6cb0'], ['🃏', '#7a48b8'], ['🍌', '#b98612']];
+const toyRight = new THREE.Vector3(), toyUp = new THREE.Vector3();
+function lobbyToy([icon, color], i) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 192;
+  const g = canvas.getContext('2d');
+  g.beginPath(); g.arc(96, 96, 88, 0, Math.PI * 2);
+  g.fillStyle = color; g.fill();
+  g.lineWidth = 10; g.strokeStyle = '#f6ead0'; g.stroke();
+  g.font = '104px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(icon, 96, 104);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({ map, fog: false });
+  const sprite = new THREE.Sprite(material);
+  scene.add(sprite);
+  const at = Math.PI * (1.08 - i * (1.16 / (TOYS.length - 1))); // từ trái sang phải, hai đầu hơi thấp
+  return {
+    update() {
+      sprite.visible = camera.aspect > .95 && innerHeight > 480; // màn dọc hay điện thoại nằm ngang thì form đã che gần hết, khỏi vẽ
+      toyRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+      toyUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      const t = calm ? 0 : clock * 1.6 + i * 1.3;
+      sprite.position.set(0, 1.25, 0).addScaledVector(toyRight, .55 + Math.cos(at) * 2.1).addScaledVector(toyUp, Math.sin(at) * 1.5 + Math.sin(t) * .1);
+      sprite.scale.setScalar(.82);
+      material.rotation = Math.sin(t * .7) * .16;
+    },
+    dispose() { scene.remove(sprite); map.dispose(); material.dispose(); },
+  };
 }
 
 function punish(id, seat, kind) {
@@ -729,8 +748,8 @@ function punish(id, seat, kind) {
 export function sync(s) {
   if (mode === 'lobby') {
     mode = 'game';
-    lobbyCards.forEach((c) => c.dispose());
-    lobbyCards = [];
+    lobbyToys.forEach((t) => t.dispose());
+    lobbyToys = [];
   }
   meId = s.me;
   playing = s.phase !== 'waiting' && !!s.players.find((p) => p.id === meId)?.inRound;
@@ -1338,11 +1357,16 @@ export function faceUp() {
 const dummy = new THREE.Object3D();
 let last = performance.now();
 let slow = 0;
+/** Có lớp khác che kín màn hình thì nghỉ vẽ cho đỡ tốn máy; đồng hồ cảnh vẫn chạy. */
+let paused = false;
+export const pause = (on) => { paused = on; };
+
 export function start(onFrame) {
   renderer.setAnimationLoop((now) => {
     const dt = Math.min(.25, (now - last) / 1000);
     last = now;
     clock += dt;
+    if (paused) return;
     // máy yếu: giảm độ nét thay vì giật
     slow = dt > .03 && dt < .2 ? slow + 1 : Math.max(0, slow - 1);
     if (slow > 60 && renderer.getPixelRatio() > 1) { slow = 0; renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - .5)); }
@@ -1434,7 +1458,7 @@ export function start(onFrame) {
     }
     updateDrama(dt);
     for (const c of cards.values()) c.update(dt);
-    for (const c of lobbyCards) c.update(dt);
+    for (const t of lobbyToys) t.update();
     for (const c of leaving) { c.update(dt); if (clock > c.dieAt) { c.dispose(); leaving.delete(c); } }
 
     if (baucua?.root.parent) baucua.update(clock, camera);

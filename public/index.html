@@ -3,28 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Chiếu Nhà: sân chơi 3D nhiều trò cùng bạn bè</title>
-<meta name="description" content="Sân chơi 3D nhiều người trên trình duyệt: ném đồ, đi dạo, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách. Không cần đăng nhập.">
+<title>Xóm Quậy: nhiều game 3D chơi cùng bạn bè</title>
+<meta name="description" content="Sân chơi 3D nhiều người trên trình duyệt: đua vượt chướng ngại, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, đi dạo ném đồ. Không cần đăng nhập.">
 <meta name="theme-color" content="#0b1f24">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Chiếu Nhà">
+<meta property="og:site_name" content="Xóm Quậy">
 <meta property="og:locale" content="vi_VN">
-<meta property="og:title" content="Chiếu Nhà: sân chơi 3D nhiều trò cùng bạn bè">
-<meta property="og:description" content="Rủ bạn vào chơi ngay trên trình duyệt: bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, ném đồ, đi dạo. Không cần đăng nhập.">
+<meta property="og:title" content="Xóm Quậy: nhiều game 3D chơi cùng bạn bè">
+<meta property="og:description" content="Rủ bạn vào chơi ngay trên trình duyệt: đua vượt chướng ngại tới 12 người, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, ném đồ, đi dạo. Không cần đăng nhập.">
 <meta property="og:image" content="https://game.miso.com.vn/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Cả nhóm ngồi quanh bàn cờ tỉ phú ở Chiếu Nhà">
+<meta property="og:image:alt" content="Cả nhóm ngồi quanh bàn cờ tỉ phú ở Xóm Quậy">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
-{ "@context": "https://schema.org", "@type": "VideoGame", "name": "Chiếu Nhà", "url": "https://game.miso.com.vn/", "image": "https://game.miso.com.vn/og.jpg", "description": "Sân chơi 3D nhiều người trên trình duyệt: bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, ném đồ, đi dạo.", "inLanguage": "vi", "gamePlatform": "Web browser", "playMode": "https://schema.org/MultiPlayer", "isAccessibleForFree": true }
+{ "@context": "https://schema.org", "@type": "VideoGame", "name": "Xóm Quậy", "url": "https://game.miso.com.vn/", "image": "https://game.miso.com.vn/og.jpg", "description": "Sân chơi 3D nhiều người trên trình duyệt: đua vượt chướng ngại Chaos Race, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, ném đồ, đi dạo.", "inLanguage": "vi", "gamePlatform": "Web browser", "playMode": "https://schema.org/MultiPlayer", "isAccessibleForFree": true }
 </script>
 <link rel="stylesheet" href="/vendor/fonts/phudu/700.css">
 <link rel="stylesheet" href="/vendor/fonts/be-vietnam-pro/500.css">
 <link rel="stylesheet" href="/vendor/fonts/be-vietnam-pro/700.css">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/race/race.css">
 <script type="importmap">
 { "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/jsm/" } }
 </script>
@@ -35,24 +36,27 @@
 <div id="labels"></div>
 
 <main id="lobby">
-  <h1>Chiếu Nhà</h1>
-  <p class="lead">Sân chơi của cả nhóm: ném đồ, đi dạo, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách. Không cần tài khoản, tiền chỉ ghi sổ.</p>
+  <h1><span>Xóm</span> <span>Quậy</span></h1>
+  <p class="lead">Rủ cả xóm vào phá: đua, lắc bầu cua, chia bài, ném đồ.<small>Không cần tài khoản · tiền chỉ ghi sổ</small></p>
   <div class="doors">
     <form id="joinForm" autocomplete="off">
       <label for="name">Tên của bạn</label>
       <input id="name" maxlength="16" placeholder="Ví dụ: Anh Tèo">
       <button type="submit" id="inviteBtn" class="primary" data-mode="code" hidden></button>
       <fieldset class="seg" id="gamePick">
-        <legend>Chọn trò</legend>
-        <label><input type="radio" name="game" value="bacay" checked><span>3 cây</span></label>
-        <label><input type="radio" name="game" value="xidach"><span>Xì dách</span></label>
-        <label><input type="radio" name="game" value="tienlen"><span>Tiến lên</span></label>
-        <label><input type="radio" name="game" value="baucua"><span>Bầu cua</span></label>
-        <label><input type="radio" name="game" value="typhu"><span>Cờ tỉ phú</span></label>
+        <legend>Chơi gì đây?</legend>
+        <label><input type="radio" name="game" value="chaos" checked><span style="--c:#c8324f"><i aria-hidden="true">🏁</i><b>Chaos Race</b><small>Đua phá nhau, tới 12 người</small></span></label>
+        <label><input type="radio" name="game" value="typhu"><span style="--c:#2f8a57"><i aria-hidden="true">🏘️</i><b>Cờ tỉ phú</b><small>Gom đất cả xóm</small></span></label>
+        <label><input type="radio" name="game" value="baucua"><span style="--c:#c4591b"><i aria-hidden="true">🦀</i><b>Bầu cua</b><small>Lắc lên là hô</small></span></label>
+        <label><input type="radio" name="game" value="tienlen"><span style="--c:#2b6cb0"><i aria-hidden="true">🐷</i><b>Tiến lên</b><small>Canh chặt heo</small></span></label>
+        <label><input type="radio" name="game" value="xidach"><span style="--c:#7a48b8"><i aria-hidden="true">🃏</i><b>Xì dách</b><small>Dằn hay rút?</small></span></label>
+        <label><input type="radio" name="game" value="bacay"><span style="--c:#0f7f86"><i aria-hidden="true">🔥</i><b>3 cây</b><small>Nặn bài hồi hộp</small></span></label>
       </fieldset>
       <label class="check"><input type="checkbox" id="openRoom" checked><span>Hiện bàn ở sảnh, ai cũng vào được</span></label>
-      <button type="submit" id="createBtn" class="primary" data-mode="create">Tạo bàn rủ bạn</button>
-      <button type="submit" id="quickBtn" data-mode="quick">Vào bàn bất kỳ</button>
+      <div class="go">
+        <button type="submit" id="createBtn" class="primary" data-mode="create">Tạo bàn rủ bạn</button>
+        <button type="submit" id="quickBtn" data-mode="quick">Vào bàn bất kỳ</button>
+      </div>
       <div class="codeRow">
         <label for="code">Có mã bàn?</label>
         <input id="code" maxlength="4" placeholder="ABCD" autocapitalize="characters" spellcheck="false">
@@ -118,6 +122,7 @@
       <label><input type="radio" name="next" value="tienlen"><span>Tiến lên</span></label>
       <label><input type="radio" name="next" value="baucua"><span>Bầu cua</span></label>
       <label><input type="radio" name="next" value="typhu"><span>Cờ tỉ phú</span></label>
+      <label><input type="radio" name="next" value="chaos"><span>Chaos Race</span></label>
     </fieldset>
     <div id="stakeMenu"></div>
     <fieldset class="seg" id="spiceSwitch">
@@ -153,6 +158,17 @@
 <dialog id="rules">
   <h2>Luật chơi</h2>
   <p>Tiền trong game chỉ là con số ghi vào sổ. Game không nạp, không rút, không chuyển tiền.</p>
+  <h3>Chaos Race</h3>
+  <ul>
+    <li>2 đến 12 người (vui nhất từ 8), đua tới đích trong <b>90 giây</b> sau khi đếm ngược 5 giây. Thiếu người thì chủ bàn bấm Thêm máy rồi Bắt đầu đua.</li>
+    <li><b>4 đường đua</b>, chủ bàn chọn ở sảnh hoặc để bốc thăm: <b>Phố Hỗn Loạn</b> (búa quay, xe máy, gạch rơi), <b>Chợ Nổi</b> (thùng lăn, nước xiết, nhảy thuyền), <b>Đỉnh Tuyết</b> (sàn băng, người tuyết, bóng tuyết lăn), <b>Hội Chợ Điên</b> (nấm nảy, bạt nhún, đu quay).</li>
+    <li>Phải qua lần lượt 4 cổng. Rơi xuống hố thì sống lại ở cổng gần nhất. Đường nào cũng có 2 đường tắt: ngắn hơn nhưng dễ rơi.</li>
+    <li>Đang chạy nhanh mà húc vào người khác thì họ văng đi.</li>
+    <li><b>Cà khịa</b>: bấm phím 1 đến 5 hoặc nút mặt cười (lêu lêu, nhảy múa, khóc, lạy, vỗ tay), cả sân đều thấy. Ai ăn đòn thì tự đội mặt gấu trúc một lúc.</li>
+    <li>Nhặt hộp được một món, giữ tối đa 2: <b>vỏ chuối</b> (đạp là trượt), <b>bom</b> (ném ra, nổ hất văng cả đám), <b>keo nhầy</b> (vũng làm chậm), <b>tăng tốc</b>. Người dẫn đầu chủ yếu được bẫy, người tụt lại dễ được bom và tăng tốc.</li>
+    <li><b>Điểm</b>: ba người về đầu được 100, 80, 65; về đích sau đó được ít dần, thấp nhất 30. Chưa về kịp thì tính theo quãng đường, tối đa 30. Điểm cộng dồn trong phòng, không dính gì tới tiền trong sổ.</li>
+    <li><b>Máy tính</b>: W A S D hoặc mũi tên để chạy, Space nhảy, Shift chạy nhanh, E dùng đồ, rê chuột để ngắm bom. <b>Điện thoại</b>: gạt cần để chạy, có nút Nhảy, Chạy, Dùng.</li>
+  </ul>
   <h3>3 cây</h3>
   <ul>
     <li>Bộ bài 36 lá từ Át đến 9, mỗi người 3 lá. Cộng điểm rồi lấy hàng đơn vị, tròn chục là <b>10 điểm</b>.</li>

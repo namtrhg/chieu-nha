@@ -73,6 +73,7 @@ export const GAMES = {
   tienlen: { name: 'Tiến lên', role: '', deck: ALL, deal: 13, seats: 6 },
   // Trò không dùng bài: dice là lắc xúc xắc đặt cửa (baucua.js), board là đi quân trên bàn cờ (typhu.js)
   baucua: { name: 'Bầu cua', role: 'Cái', dice: true },
+  chaos: { name: 'Chaos Race', role: '', race: true },
   typhu: { name: 'Cờ tỉ phú', role: '', board: true, seats: 6 },
 };
 

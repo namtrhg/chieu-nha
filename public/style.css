@@ -29,16 +29,35 @@ input::placeholder { color: #7d9995; }
 #lobby > * { pointer-events: auto; flex: none; }
 /* canh bằng margin chứ không bằng justify-content, để khi dài quá màn hình vẫn cuộn lên tới tên game */
 #lobby > :first-child { margin-top: auto; } #lobby > :last-child { margin-bottom: auto; }
-#lobby h1 { font: 700 clamp(56px, 9.5vw, 124px)/.95 var(--display); color: var(--gold); text-shadow: 0 4px 0 var(--lacquer); }
-.lead { max-width: 21em; margin: 10px 0 22px; font-size: 17px; text-shadow: 0 1px 8px var(--night); }
-#joinForm { width: min(340px, 100%); display: grid; gap: 10px; padding: 18px; border-radius: 16px; background: rgb(11 31 36 / .9); border: 1px solid var(--line); }
+#lobby h1 { display: flex; flex-wrap: wrap; gap: 0 .24em; padding: .06em .06em 0; font: 700 clamp(56px, 8vw, 100px)/1.12 var(--display); text-transform: uppercase; }
+#lobby h1 span { color: var(--gold); -webkit-text-stroke: .13em var(--lacquer); paint-order: stroke fill; filter: drop-shadow(0 .07em 0 rgb(0 0 0 / .55)); rotate: -3deg; animation: logo .6s cubic-bezier(.2, 1.5, .4, 1) backwards; }
+#lobby h1 span + span { color: #ff6f61; rotate: 3deg; animation-delay: .12s; }
+@keyframes logo { from { opacity: 0; transform: translateY(-.3em) scale(1.3); } }
+.lead { max-width: 34em; margin: 4px 0 14px; font-size: 17px; font-weight: 700; text-shadow: 0 1px 8px var(--night), 0 0 3px var(--night); }
+.lead small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
+#joinForm { width: min(560px, 100%); display: grid; gap: 10px; padding: 16px 18px; border-radius: 20px; background: rgb(11 31 36 / .92); border: 2px solid rgb(226 171 72 / .55); box-shadow: 0 8px 0 rgb(0 0 0 / .35); }
+.go { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; }
+.go button { min-height: 48px; padding-inline: 8px; }
+.go .primary { font: 700 20px/1 var(--display); }
+/* sáu trò thành sáu thẻ màu */
+#gamePick { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+#gamePick label { display: grid; }
+#gamePick span { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 90px; padding: 7px 4px; text-align: center; border-radius: 14px; border: 2px solid color-mix(in srgb, var(--c) 75%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 38%, #0b1f24), #0d252c); color: var(--paper); cursor: pointer; transition: transform .15s; }
+#gamePick i { font-style: normal; font-size: 30px; line-height: 1.15; }
+#gamePick b { font: 700 18px/1.15 var(--display); white-space: nowrap; }
+#gamePick small { font-size: 11.5px; line-height: 1.2; color: var(--muted); }
+#gamePick label:hover span { transform: translateY(-2px) rotate(-1.5deg); }
+#gamePick input:checked + span { border-color: var(--gold); background: linear-gradient(180deg, var(--c), color-mix(in srgb, var(--c) 55%, #0b1f24)); box-shadow: 0 0 0 2px var(--gold), 0 7px 14px rgb(0 0 0 / .45); transform: translateY(-2px); }
+#gamePick input:checked + span small { color: #fff; }
+#gamePick input:checked + span i { animation: hop .55s ease-in-out infinite alternate; }
+@keyframes hop { to { transform: translateY(-4px) rotate(8deg); } }
 #joinForm label { font-size: 14px; color: var(--muted); }
 .codeRow { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; margin-top: 4px; }
 #code { text-transform: uppercase; letter-spacing: .14em; }
 #code::placeholder { letter-spacing: .14em; }
 #joinForm .check { display: flex; gap: 8px; align-items: center; min-height: 32px; color: inherit; cursor: pointer; }
 .check input { width: 20px; min-height: 20px; margin: 0; accent-color: var(--gold); }
-.doors { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; width: 100%; max-width: 694px; }
+.doors { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; width: 100%; max-width: 874px; }
 #lobby > .doors { pointer-events: none; }
 .doors > * { pointer-events: auto; }
 #rooms { width: min(340px, 100%); padding: 14px 18px; border-radius: 16px; background: rgb(11 31 36 / .9); border: 1px solid var(--line); }
@@ -241,7 +260,7 @@ dialog button { width: 100%; }
 #settings form { margin-top: 18px; }
 .row { display: flex; gap: 8px; margin: 12px 0; } .row button { flex: 1; }
 .seg { border: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 8px; min-width: 0; }
-#gamePick, #gameSwitch { grid-template-columns: 1fr 1fr; row-gap: 8px; }
+#gameSwitch { grid-template-columns: 1fr 1fr; row-gap: 8px; }
 .seg legend { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
 .seg input { position: absolute; opacity: 0; width: 1px; min-height: 0; height: 1px; }
 .seg span { display: grid; place-items: center; min-height: 48px; border-radius: 10px; border: 1px solid var(--line); color: var(--paper); font-weight: 700; font-size: 16px; cursor: pointer; }
@@ -269,7 +288,24 @@ dialog button { width: 100%; }
   #toast { top: calc(50px + env(safe-area-inset-top)); max-width: calc(100vw - 16px); font-size: 14px; }
 }
 @media (max-width: 340px) { header button { padding: 6px 7px; font-size: 12px; } }
-@media (max-height: 640px) { #lobby > :first-child { margin-top: 0; } #lobby h1 { font-size: 48px; } }
+/* màn rộng: danh sách bàn lên góc phải, chừa khoảng giữa cho sân 3D */
+@media (min-width: 1000px) and (min-height: 481px) { #rooms { position: absolute; top: 24px; right: clamp(20px, 5vw, 80px); width: 300px; max-height: calc(100dvh - 48px); overflow: auto; } }
+@media (max-width: 560px) {
+  #gamePick span { min-height: 70px; padding-inline: 2px; }
+  #gamePick i { font-size: 25px; } #gamePick b { font-size: 15px; } #gamePick small { display: none; }
+  .go .primary { font-size: 17px; }
+}
+@media (max-width: 340px) { #gamePick { gap: 6px; } #gamePick b { font-size: 13px; } .go { grid-template-columns: 1fr; } }
+/* laptop thấp (720-800): ép gọn để khỏi phải cuộn */
+@media (min-height: 641px) and (max-height: 800px) and (min-width: 700px) {
+  #lobby { padding-block: 14px; }
+  #lobby h1 { font-size: 78px; }
+  .lead { margin: 0 0 10px; }
+  #joinForm { gap: 8px; padding-block: 12px; }
+  #gamePick span { min-height: 78px; padding-block: 4px; } #gamePick i { font-size: 26px; }
+  #lobby button.link { margin-top: 2px; padding-block: 4px; min-height: 32px; }
+}
+@media (max-height: 640px) { #lobby > :first-child { margin-top: 0; } #lobby h1 { font-size: 48px; } #gamePick span { min-height: 66px; } #gamePick small { display: none; } }
 @media (max-height: 480px) {
   #actions { width: min(620px, 100%); }
   #actions .notes { grid-template-columns: repeat(6, 1fr); }
@@ -286,7 +322,12 @@ dialog button { width: 100%; }
   #actions .invite { padding: 0; border: 0; background: none; flex-wrap: nowrap; }
   #actions .invite .url { display: none; }
   #actions:not(:has(.notes)) { width: calc(100vw - 448px); margin-bottom: -52px; }
-  #rooms { position: absolute; top: 24px; right: clamp(20px, 7vw, 110px); width: min(340px, 40vw); margin: 0; }
+  #rooms { position: absolute; top: 24px; right: clamp(20px, 7vw, 110px); width: min(300px, 34vw); margin: 0; }
+  #joinForm { width: min(440px, 51vw - 20px); gap: 7px; padding: 10px 14px; }
+  #lobby { padding-block: 10px; }
+  #lobby h1 { font-size: 38px; }
+  .lead { display: none; }
+  #gamePick span { min-height: 52px; padding-block: 2px; } #gamePick i { font-size: 19px; } #gamePick b { font-size: 14px; }
   #actions .stick { width: 100px; height: 100px; } #actions .acts button { height: 50px; min-height: 0; font-size: 13px; }
   #meInfo { max-width: 200px; } /* cụm nút giữa bắt đầu ở 224px */
   #banner { left: 12px; translate: none; max-width: 210px; } /* bài nằm sát thanh tên, còn trống góc trái */

@@ -278,6 +278,21 @@ const SOUNDS = {
     [0, .22, .4, .78, .96].forEach((at, i) => { noise(.11, 900 + i * 60, 1.8, at, 1.5); slide([[0, 260], [.1, 150]], { at, gain: .7, formant: [650, 1150, 2400] }); });
     slide([[0, 420], [.7, 150]], { at: 1.2, gain: .3, wobble: [9, 22], formant: [500, 1000] });
   },
+
+  // ---------- đua ----------
+  /** Đếm ngược. */
+  beep: () => { tone(880, 0, .14, .16, 'square'); tone(440, 0, .14, .1, 'sine'); },
+  jump: () => slide([[0, 260], [.14, 720]], { gain: .12, type: 'square', cut: 1800 }),
+  /** Tiếp đất bịch. */
+  land: () => { noise(.07, 380, 1.1); tone(110, 0, .09, .2, 'sine'); },
+  /** Nhặt hộp: ba nốt đi lên. */
+  pickup: () => [659, 880, 1319].forEach((f, i) => tone(f, i * .06, .16, .12, 'square')),
+  respawn: () => { slide([[0, 240], [.35, 1400]], { gain: .1, type: 'sine', wobble: [18, 60] }); tone(1568, .34, .3, .1, 'sine'); },
+  checkpoint: () => { tone(1046, 0, .25, .14, 'sine'); tone(1568, .11, .4, .12, 'sine'); },
+  finish: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, i * .09, i < 3 ? .12 : .5, .13)),
+  boom: () => { noise(.7, 240, 2.6, 0, .6); noise(.25, 1800, .9); slide([[0, 160], [.5, 36]], { gain: .45, type: 'sine' }); for (let i = 0; i < 8; i++) noise(.03, some(1200, 3000), .5, .15 + i * .05); },
+  /** Trượt vỏ chuối: còi tụt giọng. */
+  slip: () => { slide([[0, 1300], [.12, 1700], [.55, 320]], { gain: .14, type: 'sine', wobble: [11, 40] }); noise(.1, 700, 1, .55); },
 };
 export const NAMES = Object.keys(SOUNDS);
 

@@ -3,6 +3,9 @@ import { GAMES, NOTES, STAKES, validBet, nextBanker, canCheck, isFull, PLAYER_MI
 import { botBets, outcome, payout, readDice, total as sumBets, validBets } from './shared/baucua.js';
 import { TienLen, dealSize, suggest } from './shared/tienlen.js';
 import { CELLS, GROUPS, TyPhu, botMove } from './shared/typhu.js';
+import { Race, COUNTDOWN_TICKS, RACE_TICKS } from './shared/race/race.js';
+import { botKeys, newBrain } from './shared/race/bot.js';
+import { MAPS, randomMap } from './shared/race/maps.js';
 import { CELL, EMOTES, GANG, HEAT, BRIBE, THUG, KICK_REACH, MASKS, PANDA, SEAT_R, SMOKE, SPICE, SPICE_START, TABLE_FAR, WALK_FAR, WALK_NEAR, ZAP_REACH, botLine, facesAt, kindly, mcLine, pandaHit, pandaResult, punished, seatAngle, smelly, throwsAt, walkAngle, penClamp, penPoint } from './shared/fun.js';
 
 const HISTORY = 200;
@@ -33,8 +36,10 @@ export const DEFAULT_TIMES = {
   spirit: .15, // 3 cây, xì dách: tỉ lệ ván có người được "thần bài nhập" (chỉ để diễn lúc lật bài)
   emote: 2500, // mỗi người làm động tác cách nhau ít nhất chừng này
   face: 1500,  // bị ném tới tấp: giữ một mặt gấu trúc ít nhất chừng này cho kịp đọc
+  tick: 50, countdown: COUNTDOWN_TICKS, raceTicks: RACE_TICKS, // Chaos Race: 20 tick mỗi giây
+  finished: 2500, podium: 30000, // đua xong: treo chữ HẾT GIỜ, rồi bảng kết quả chừng này
 };
-const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', shake: 'shake', roll: 'turn', buy: 'turn', result: 'result' };
+const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', shake: 'shake', roll: 'turn', buy: 'turn', finished: 'finished', result: 'result' };
 const DEALT = ['peek', 'play', 'dealer', 'turn', 'shake', 'roll', 'buy'];
 const TYPHU_MOVES = ['roll', 'buy', 'skip', 'build', 'bail'];
 
@@ -53,6 +58,12 @@ export class Room {
     this.cty = null;              // cờ tỉ phú đang chơi
     this.ctyNews = [];
     this.lastWinner = null;
+    this.race = null;             // ván Chaos Race đang chạy
+    this.raceTimer = null;
+    this.raceResults = null;
+    this.mapChoice = 'random';    // đường đua chủ bàn chọn; 'random' là mỗi ván một đường khác
+    this.lastMap = null;
+    this.scores = new Map();      // điểm đua cộng dồn của phòng, không dính gì tới sổ tiền
     this.deadline = 0;
     this.total = 0;
     this.freeAt = 0;  // bàn đang chờ: lúc thả người trong chuồng
@@ -70,6 +81,7 @@ export class Room {
   }
 
   get rules() { return GAMES[this.game]; }
+  get racing() { return !!this.rules.race && ['countdown', 'racing', 'finished'].includes(this.phase); }
   get banker() { return this.players.find((p) => p.id === this.bankerId); }
   get active() { return this.players.filter((p) => p.inRound); }
 
@@ -95,7 +107,7 @@ export class Room {
     if (used.has(look)) look = [...Array(MAX_PLAYERS).keys()].find((i) => !used.has(i));
     const p = {
       id, token, name, ws, bot, look,
-      left: false, graceTimer: null, lostAt: 0, sat: 0, place: 9, tossed: 0, throws: [], wanted: false, jail, smoke: false, smoked: 0, car: false, rode: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, kicked: 0, zapped: 0, faced: 0, crime: null, punish: null, mask: null, hat: false, hold: null, walk: null, pen: null, ...this.blank(),
+      left: false, graceTimer: null, lostAt: 0, sat: 0, place: 9, tossed: 0, throws: [], wanted: false, jail, ready: false, smoke: false, smoked: 0, car: false, rode: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, kicked: 0, zapped: 0, faced: 0, crime: null, punish: null, mask: null, hat: false, hold: null, walk: null, pen: null, ...this.blank(),
     };
     this.players.push(p);
     this.broadcast();
@@ -125,6 +137,7 @@ export class Room {
     const old = p.ws;
     p.ws = ws;
     if (old && old !== ws) old.close(4001, 'replaced');
+    this.race?.rejoin(p.id);
     this.broadcast();
     this.sendBook(p);
     if (!old) this.panda([[p.id, 've']]);
@@ -134,6 +147,7 @@ export class Room {
     if (p.ws !== ws || p.left) return;
     p.ws = null;
     p.lostAt = Date.now();
+    this.race?.drop(p.id);
     this.expire(p, closed ? this.times.bye : this.times.grace);
     this.broadcast();
     this.panda([[p.id, 'lag']]);
@@ -167,6 +181,7 @@ export class Room {
     p.left = true;
     p.ws = null;
     clearTimeout(p.graceTimer);
+    this.race?.leave(p.id);
     // Đã chia bài thì giữ bài lại để tính tiền cho công bằng, hết ván mới xoá.
     if (!(p.inRound && (DEALT.includes(this.phase) || this.phase === 'result'))) this.players = this.players.filter((q) => q !== p);
     if (!this.players.some((q) => !q.bot && !q.left)) return this.destroy();
@@ -195,6 +210,7 @@ export class Room {
 
   destroy() {
     clearTimeout(this.timer);
+    this.stopRace();
     this.clearBots();
     this.funTimers.forEach(clearTimeout);
     for (const p of this.players) {
@@ -234,6 +250,8 @@ export class Room {
 
   toWaiting() {
     this.setPhase('waiting');
+    this.stopRace();
+    this.race = this.raceResults = null;
     this.game = this.nextGame;
     this.stake = this.nextStake;
     this.tl = this.dice = this.cty = this.spirit = null;
@@ -262,7 +280,7 @@ export class Room {
   }
 
   start() {
-    if (this.phase === 'waiting') this.newRound();
+    if (this.phase === 'waiting' || (this.phase === 'result' && this.rules.race)) this.newRound(); // đua xong bấm Chơi lại là chạy luôn
   }
 
   newRound() {
@@ -278,6 +296,7 @@ export class Room {
     this.round++;
     if (this.rules.seats) ready = this.pickSeats(ready);
     for (const p of ready) { p.inRound = true; p.sat = this.round; }
+    if (this.rules.race) return this.startRace(ready);
     if (this.rules.role && !ready.some((p) => p.id === this.bankerId)) this.bankerId = ready[randomInt(ready.length)].id;
 
     this.setPhase('betting', () => this.deal());
@@ -675,6 +694,105 @@ export class Room {
     if (new Set(this.dice).size === 1) this.notice(`${readDice(this.dice)}! Ba con y chang nhau!`, 'omg', { late: true });
   }
 
+  // ---------- chaos race ----------
+  /** Chủ bàn chọn đường đua cho ván sau. */
+  setMap(id) {
+    if (!this.rules.race || this.phase !== 'waiting' || id === this.mapChoice) return;
+    if (id !== 'random' && !(typeof id === 'string' && Object.hasOwn(MAPS, id))) return;
+    this.mapChoice = id;
+    this.broadcast();
+  }
+
+  startRace(ready) {
+    for (const p of ready) Object.assign(p, { ready: false, hold: null, car: false, smoke: false, hands: [] });
+    const id = this.mapChoice === 'random' ? randomMap(this.lastMap) : this.mapChoice;
+    this.lastMap = id;
+    const race = this.race = new Race(ready.map((p) => ({ id: p.id, name: p.name, look: p.look, bot: p.bot })), { countdown: this.times.countdown, ticks: this.times.raceTicks, map: MAPS[id] });
+    const brains = new Map(ready.filter((p) => p.bot).map((p) => [p.id, newBrain()]));
+    this.setPhase('countdown');
+    this.clock(this.times.countdown * this.times.tick);
+    this.broadcast();
+    this.sendRace();
+
+    // bù theo đồng hồ thật để 90 giây đúng là 90 giây; máy nghẽn lâu thì bỏ qua chứ không chạy bù ào ạt
+    let from = Date.now(), done = 0;
+    this.raceTimer = setInterval(() => this.guard(() => {
+      let due = Math.floor((Date.now() - from) / this.times.tick) - done;
+      if (due > 5) { from += (due - 5) * this.times.tick; due = 5; }
+      for (; due > 0 && this.race === race && !race.over; due--, done++) this.raceTick(race, brains);
+    }), this.times.tick);
+  }
+
+  raceTick(race, brains) {
+    for (const [id, brain] of brains) {
+      const me = race.racers.get(id);
+      if (!me.left) race.input(id, { s: ++brain.seq, ...botKeys(race, me, brain) });
+    }
+    const seen = race.events.length;
+    race.tick();
+    // máy phá được ai thì thỉnh thoảng lêu lêu cho tức
+    for (const [type, id, , , by] of race.events.slice(seen)) {
+      if (by === id || !brains.has(by) || !['ram', 'blasted', 'slip'].includes(type)) continue;
+      const bot = this.players.find((p) => p.id === by);
+      if (bot && randomInt(100) < 35) this.forFun(bot, () => this.emote(bot, 'leu'));
+    }
+    if (this.phase === 'countdown' && race.n >= 0) {
+      this.setPhase('racing');
+      this.clock(this.times.raceTicks * this.times.tick);
+      this.broadcast();
+    }
+    if (race.over) {
+      this.stopRace();
+      this.sendRace();
+      this.setPhase('finished', () => this.showRace());
+      return this.broadcast();
+    }
+    if (race.n % 3) this.sendRace(); // khoảng 13 ảnh chụp mỗi giây
+  }
+
+  clock(ms) {
+    this.total = ms;
+    this.deadline = Date.now() + ms;
+  }
+
+  stopRace() {
+    clearInterval(this.raceTimer);
+    this.raceTimer = null;
+  }
+
+  /** Ảnh chụp sân đua: phần chung dựng một lần, mỗi người thêm phần riêng của mình. */
+  sendRace() {
+    const shared = JSON.stringify(this.race.snapshot()).slice(0, -1);
+    for (const p of this.players) {
+      if (p.ws?.readyState === 1 && p.ws.bufferedAmount < 65536) p.ws.send(`${shared},"me":${JSON.stringify(this.race.own(p.id))}}`);
+    }
+  }
+
+  showRace() {
+    if (!this.race) return;
+    const results = this.race.results();
+    for (const row of results.rows) {
+      this.scores.set(row.id, (this.scores.get(row.id) ?? 0) + row.points);
+      row.total = this.scores.get(row.id);
+    }
+    this.raceResults = results;
+    this.setPhase('result', () => { this.toWaiting(); this.broadcast(); }, this.times.podium - this.times.result);
+    this.broadcast();
+  }
+
+  /** Chủ bàn cho cả phòng về sảnh, khỏi chờ bảng kết quả hết giờ. */
+  toLobby() {
+    if (!this.rules.race || this.phase !== 'result') return;
+    this.toWaiting();
+    this.broadcast();
+  }
+
+  setReady(p, on) {
+    if (this.phase !== 'waiting' || !this.rules.race || typeof on !== 'boolean' || p.ready === on) return;
+    p.ready = on;
+    this.broadcast();
+  }
+
   // ---------- kết thúc ván ----------
   /** Mọi người đã làm xong thì không cần đợi hết giờ. */
   checkProgress() {
@@ -1054,12 +1172,13 @@ export class Room {
       stake: this.stake, nextStake: this.nextStake, spice: this.spice,
       tl: this.tl && this.viewTienLen(), dice: this.dice, mugs: this.mugs,
       cty: this.cty && { ...this.cty.view(), news: this.ctyNews },
-      spirit: this.spirit ?? null,
+      spirit: this.spirit ?? null, race: this.raceResults, mapChoice: this.rules.race ? this.mapChoice : undefined,
       bankerId: this.bankerId, nextBankerId: this.phase === 'result' && this.rules.role ? this.nextBankerId : null,
       hostId: this.host?.id, me: me.id,
       players: this.players.map((p) => ({
         id: p.id, name: p.name, bot: p.bot, look: p.look, bet: p.bet, bets: p.bets, doors: p.doors, net: this.book.get(p.id)?.net ?? 0, streak: this.book.get(p.id)?.streak ?? 0,
         inRound: p.inRound, delta: p.delta, left: p.left, punish: p.punish, mask: p.mask, hat: p.hat, hold: p.hold, walk: p.walk, jail: !!p.jail, pen: p.jail ? p.pen : null, wanted: p.wanted, smoke: p.smoke, car: p.car, online: p.bot || !!p.ws,
+        ready: p.bot || p.ready, score: this.scores.get(p.id) ?? 0,
         hands: (p.hands || []).map((h) => ({
           shown: h.shown, done: h.done, checked: h.checked, against: h.against, delta: h.delta, count: h.cards.length,
           cards: h.shown || p === me ? h.cards : null,
