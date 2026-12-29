@@ -4,7 +4,16 @@ import { maskTexture } from './textures.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .75, ...o });
+// viền sáng xanh ánh trăng quanh người, cho nổi khỏi nền tối
+const rimLight = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>',
+    'outgoingLight += vec3(.3, .46, .72) * pow(1. - saturate(dot(normal, geometryViewDir)), 4.) * .42;\n#include <opaque_fragment>');
+};
+const mat = (color, o = {}) => {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: .75, ...o });
+  m.onBeforeCompile = rimLight;
+  return m;
+};
 function mesh(geo, material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z);
@@ -217,12 +226,14 @@ export function makeAvatar(look) {
   const onFace = [stain, marks.lonoi, tongue, tears].map((o) => [o, o.position.z]); // dính sát da: nhích ra trước khi đeo mặt emoji
   head.position.y = 1.42;
   body.add(head);
-  const stool = mesh(new THREE.CylinderGeometry(.5, .42, .5, 24), mat(0x5d2e18), 0, -.3, 0);
+  const wood = mat(0x5d2e18);
+  wood.onBeforeCompile = () => {}; // ghế không viền sáng, kẻo gỗ ngả tím
+  const stool = mesh(new THREE.CylinderGeometry(.5, .42, .76, 24), wood, 0, -.43, 0); // chân ghế, đế giày chạm sân
   const legs = [-1, 1].map((s) => { // chỉ hiện lúc rời ghế đi dạo
-    const leg = new THREE.Group(), shoe = mesh(new THREE.SphereGeometry(.15, 14, 10), dark, 0, -.62, -.07);
+    const leg = new THREE.Group(), shoe = mesh(new THREE.SphereGeometry(.15, 14, 10), dark, 0, -.84, -.07);
     shoe.scale.set(.85, .6, 1.35);
     leg.position.set(s * .2, .12, 0);
-    leg.add(mesh(new THREE.CapsuleGeometry(.13, .42, 4, 12), mat(0x2b3440), 0, -.3, 0), shoe);
+    leg.add(mesh(new THREE.CapsuleGeometry(.13, .64, 4, 12), mat(0x2b3440), 0, -.41, 0), shoe);
     leg.visible = false;
     whole.add(leg);
     return leg;
@@ -258,8 +269,8 @@ export function makeAvatar(look) {
     for (let k = -1; k <= 1; k++) rib(limb, new THREE.CapsuleGeometry(.02, .1, 3, 6), -s * .11 + k * .055, -.33, -.6).rotation.x = 1.3;
   });
   for (const leg of legs) {
-    rib(leg, new THREE.CapsuleGeometry(.045, .44, 4, 8), 0, -.3, 0);
-    rib(leg, new THREE.BoxGeometry(.11, .06, .24), 0, -.62, -.09);
+    rib(leg, new THREE.CapsuleGeometry(.045, .66, 4, 8), 0, -.41, 0);
+    rib(leg, new THREE.BoxGeometry(.11, .06, .24), 0, -.84, -.09);
   }
   let flesh = null; // [mesh, chất liệu thật] trong lúc lòe xương
   let solid = null; // chất liệu gốc [transparent, opacity, depthWrite] trong lúc làm bóng mờ

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CELL, SMOKE, WALK_NEAR, toPen } from '/shared/fun.js';
 import { makeAvatar } from './avatars.js';
+import { blobTexture } from './textures.js';
 
 const FLOOR = -1.6, STAND = -.75; // sàn, và độ cao của nhân vật khi đứng
 const COME = .95, ZAP = 1.6, HOME = .9; // giây: chạy tới, chích, về chỗ canh
@@ -315,6 +316,9 @@ export function makeCorners({ scene, calm, sound, burst }) {
   thug.avatar.setHat(true);
   thug.avatar.hold('gaybong');
   scene.add(thug.avatar.root);
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }));
+  shade.position.set(Math.sin(POST.a) * POST.r, FLOOR + .035, Math.cos(POST.a) * POST.r);
+  scene.add(shade);
   const jobs = []; // người chờ bị bắt: { id, step, t, a, r: chỗ xuất phát của bước này }
   const begin = (job, step) => Object.assign(job, { step, t: 0, a: thug.a, r: thug.r });
   function runTo(job, a, r, secs, dt) {
@@ -390,6 +394,7 @@ export function makeCorners({ scene, calm, sound, burst }) {
       const face = thug.look ? Math.atan2(nx - Math.sin(thug.look.a) * thug.look.r, nz - Math.cos(thug.look.a) * thug.look.r) : speed > .5 ? Math.atan2(x - nx, z - nz) : jobs.length ? thug.face : POST.a;
       thug.face += wrap(face - thug.face) * (1 - Math.exp(-dt * 11));
       thug.avatar.root.position.set(nx, STAND, nz);
+      shade.position.set(nx, FLOOR + .035, nz);
       thug.avatar.root.rotation.y = thug.face;
       thug.avatar.walk(true, Math.min(1.6, speed / 3), 0);
       thug.avatar.update(clock);

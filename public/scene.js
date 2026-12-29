@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GAMES, NOTES } from '/shared/rules.js';
 import { CELL, KICK_REACH, penClamp, penPoint, toPen, SEAT_R, SMOKE, SMOKE_R, TABLE_FAR, WALK_FAR, WALK_NEAR, ZAP_REACH, kindly, seatAngle, walkAngle } from '/shared/fun.js';
 import { dealSize } from '/shared/tienlen.js';
-import { faceTexture, backTexture, drumTexture, floorTexture, glowTexture, noteTexture } from './textures.js';
+import { faceTexture, backTexture, blobTexture, drumTexture, floorTexture, glowTexture, noteTexture } from './textures.js';
 import { DRAW, RELEASE, SHOCK, makeAvatar } from './avatars.js';
 import { makeProp, makeArcs, makeBits, HITS } from './props.js';
 import { titles } from '/shared/fun.js';
@@ -101,6 +101,10 @@ const lanterns = [];
 }
 
 const decor = makeDecor({ scene, calm, glow: glowTexture() });
+// bóng mờ dưới chân: đèn bàn chỉ chiếu quanh chiếu, ra xa mà không có bóng thì người như lơ lửng
+const shades = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false }), 16);
+shades.frustumCulled = false;
+scene.add(shades);
 const WALLS = [...SOLID, ...DECOR_SOLID]; // đi dạo phải vòng qua mấy thứ này
 
 // cánh đào rơi
@@ -452,7 +456,8 @@ function moveSeat(id, seat, dt) {
   const cap = (seat.car ? CAR : PACE) * 1.3; // người đang lái thì đuổi theo nhanh hơn
   const top = id === meId ? !!roam?.top : up && !locked && seat.walk?.[1] <= TABLE_FAR;
   if (top !== seat.top) { seat.top = top; seat.vault = { at: clock, x: x0, z: z0, y: seat.y }; }
-  let away = up, ground = top ? 0 : FLOOR, fly = 0;
+  seat.penned = !!locked;
+  let away = up, ground = top ? 0 : locked ? FLOOR + .23 : FLOOR, fly = 0; // trong chuồng thì đứng trên lớp rơm
   if (seat.vault) { // đang bay giữa sàn và mặt bàn
     const v = seat.vault, k = Math.min(1, (clock - v.at) / VAULT), e = k * k * (3 - 2 * k);
     const goal = locked ? polar(locked.a, locked.r) : id === meId ? vA.set(roam.x, 0, roam.z) : vA.copy(up ? polar(toAngle(id, seat.walk[0]), seat.walk[1]) : polar(seat.angle, SEAT_R));
@@ -1316,6 +1321,7 @@ export function start(onFrame) {
     if (shaking > 0) { camera.rotation.z += Math.sin(clock * 55) * shaking * .022; camera.rotation.x += Math.sin(clock * 47) * shaking * .014; }
     camera.updateMatrixWorld();
 
+    let shaded = 0;
     for (const [id, seat] of seats) {
       if (seat.punishAt && clock > seat.punishAt) punish(id, seat, seat.nextPunish);
       seat.angle += (seat.to - seat.angle) * (1 - Math.exp(-dt * 5));
@@ -1329,8 +1335,18 @@ export function start(onFrame) {
         seat.avatar.root.scale.setScalar(.5 + tight / 2);
         seat.avatar.fade(faint(id));
         seat.avatar.update(clock);
+        if (seat.avatar.root.visible && !faint(id) && shaded < shades.instanceMatrix.count) {
+          const air = Math.max(0, seat.y - (seat.top ? 0 : seat.penned ? FLOOR + .23 : FLOOR)); // nhảy càng cao bóng càng nhỏ
+          dummy.position.set(seat.avatar.root.position.x, seat.r < TABLE_R ? .02 : seat.penned ? -1.36 : -1.565, seat.avatar.root.position.z);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.setScalar(1 / (1 + air * .7));
+          dummy.updateMatrix();
+          shades.setMatrixAt(shaded++, dummy.matrix);
+        }
       }
     }
+    shades.count = shaded;
+    shades.instanceMatrix.needsUpdate = true;
     const near = mode === 'game' && (roam || yaw) ? Math.hypot(camera.position.x, camera.position.z) : 0; // ống kính đang đi vòng quanh thì cách tâm bàn chừng này
     // chỗ cần thấy rõ: mình, hoặc người đang soi; trong chuồng thì thôi
     const eye = !roam || seats.get(meId)?.jail ? null : roam.at ? seats.get(roam.at) && polar(seats.get(roam.at).a, seats.get(roam.at).r) : polar(Math.atan2(roam.x, roam.z), Math.hypot(roam.x, roam.z));
@@ -1368,6 +1384,7 @@ export function start(onFrame) {
     petalData.forEach((p, i) => {
       p.y -= p.v * dt;
       if (p.y < -1.5) p.y = 9;
+      dummy.scale.setScalar(1);
       dummy.position.set(p.x + Math.sin(clock * .6 + p.p) * .7, p.y, p.z);
       dummy.rotation.set(clock * p.v * 2 + p.p, clock + p.p, 0);
       dummy.updateMatrix();

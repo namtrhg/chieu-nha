@@ -194,17 +194,47 @@ export function noteTexture(value) {
 }
 
 export function floorTexture() {
-  const [c, g] = canvas(512, 512);
-  g.fillStyle = '#1d1614'; g.fillRect(0, 0, 512, 512); // sân lát gạch Bát Tràng
-  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
-    g.fillStyle = `hsl(${10 + Math.random() * 10} ${30 + Math.random() * 10}% ${18 + Math.random() * 6}%)`;
-    g.fillRect(x * 128 + 3, y * 128 + 3, 122, 122);
-    g.strokeStyle = 'rgba(255,220,180,.06)'; g.lineWidth = 4; g.strokeRect(x * 128 + 18, y * 128 + 18, 92, 92);
+  const S = 1024, B = 128;
+  const [c, g] = canvas(S, S);
+  const any = (a, b) => a + Math.random() * (b - a);
+  g.fillStyle = '#1b1412'; g.fillRect(0, 0, S, S); // sân lát gạch Bát Tràng, 8x8 viên rồi mới lặp
+  for (let y = 0; y < S; y += B) for (let x = 0; x < S; x += B) {
+    const hue = any(9, 21), sat = any(30, 44), lum = any(19, 27);
+    g.fillStyle = `hsl(${hue} ${sat}% ${lum}%)`;
+    g.beginPath(); g.roundRect(x + 3, y + 3, B - 6, B - 6, 7); g.fill();
+    // mép trên bắt sáng, mép dưới khuất: viên gạch có độ dày
+    g.fillStyle = 'rgba(255,215,170,.13)'; g.fillRect(x + 7, y + 4, B - 14, 3); g.fillRect(x + 4, y + 7, 3, B - 14);
+    g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(x + 7, y + B - 7, B - 14, 3); g.fillRect(x + B - 7, y + 7, 3, B - 14);
+    for (let i = 0; i < 70; i++) { // gạch nung lốm đốm
+      g.fillStyle = Math.random() < .5 ? `rgba(0,0,0,${any(.08, .22)})` : `rgba(255,200,150,${any(.04, .12)})`;
+      g.beginPath(); g.arc(x + any(8, B - 8), y + any(8, B - 8), any(.8, 3), 0, 7); g.fill();
+    }
+    if (Math.random() < .14) { // viên nứt
+      g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2;
+      let px = x + any(20, B - 20), py = y + 4;
+      g.beginPath(); g.moveTo(px, py);
+      while (py < y + any(50, B - 10)) { px += any(-12, 12); py += any(8, 18); g.lineTo(px, py); }
+      g.stroke();
+    }
   }
-  const t = toTexture(c);
+  for (let i = 0; i < 220; i++) { // rêu trong mạch
+    const along = any(0, S), line = Math.floor(any(0, 8)) * B, flip = Math.random() < .5;
+    g.fillStyle = `rgba(78,110,52,${any(.25, .6)})`;
+    g.beginPath(); g.arc(flip ? along : line, flip ? line : along, any(2, 5), 0, 7); g.fill();
+  }
+  const t = toTexture(c, 16);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(16, 16);
+  t.repeat.set(8, 8);
   return t;
+}
+
+/** Vệt tối tròn mờ viền, đặt dưới chân người cho khỏi trông như lơ lửng. */
+export function blobTexture() {
+  const [c, g] = canvas(128, 128);
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, 'rgba(0,0,0,.62)'); r.addColorStop(.55, 'rgba(0,0,0,.4)'); r.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  return toTexture(c);
 }
 
 export function glowTexture() {

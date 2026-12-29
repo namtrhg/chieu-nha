@@ -1,6 +1,7 @@
 // Sân đình đêm hội quanh chiếu bài: chiếu cói, tường ngói, cổng, đào, quất, tre, chum, đèn dây, trăng, đom đóm.
 // Tất cả vẽ bằng mã. Không đổ bóng và không thêm đèn điểm, cho điện thoại đỡ nặng.
 import * as THREE from 'three';
+import { CELL } from '/shared/fun.js';
 
 const FLOOR = -1.6, WALL_R = 14.8;
 
@@ -67,7 +68,44 @@ const bricks = () => {
   return t;
 };
 
+/** Hai tấm phủ sân: bóng mờ dưới đồ đứng yên, và quầng đèn ấm hắt xuống gạch. Vẽ một lần, mỗi tấm một lượt vẽ. */
+function paintGround(scene, lights) {
+  const SPAN = 34, S = 1024, px = (v) => (v / SPAN + .5) * S, k = S / SPAN;
+  const sheet = (draw, y, extra) => {
+    const t = canvasTexture(S, S, draw);
+    const o = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, ...extra }));
+    o.rotation.x = -Math.PI / 2;
+    o.position.y = FLOOR + y;
+    scene.add(o);
+  };
+  const spot = (g, x, z, r, color, core = 0) => {
+    const f = g.createRadialGradient(px(x), px(z), r * k * core, px(x), px(z), r * k);
+    f.addColorStop(0, color); f.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'));
+    g.fillStyle = f;
+    g.fillRect(px(x) - r * k, px(z) - r * k, r * k * 2, r * k * 2);
+  };
+  sheet((g) => {
+    for (const [x, z, r] of DECOR_SOLID) spot(g, x, z, r * 1.7, 'rgba(0,0,0,.62)', .25);
+    for (const x of [-2.7, 2.7]) spot(g, x, -WALL_R - .2, 1.1, 'rgba(0,0,0,.6)', .2);
+    // chân tường tối dần
+    const wall = g.createRadialGradient(S / 2, S / 2, (WALL_R - 1.6) * k, S / 2, S / 2, WALL_R * k);
+    wall.addColorStop(0, 'rgba(0,0,0,0)'); wall.addColorStop(1, 'rgba(0,0,0,.55)');
+    g.fillStyle = wall; g.beginPath(); g.arc(S / 2, S / 2, WALL_R * k, 0, 7); g.fill();
+    // chuồng: bóng loang quanh bệ
+    g.save();
+    g.translate(px(CELL[0]), px(CELL[1])); g.rotate(-Math.atan2(CELL[0], CELL[1]));
+    g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 30; g.fillStyle = 'rgba(0,0,0,.5)';
+    g.fillRect(-2.6 * k, -2.15 * k, 5.2 * k, 4.3 * k);
+    g.restore();
+  }, .018, {});
+  sheet((g) => {
+    for (const [x, z, r, color] of lights) spot(g, x, z, r, color);
+  }, .024, { blending: THREE.AdditiveBlending });
+}
+
 export function makeDecor({ scene, calm, glow }) {
+  const lights = []; // quầng đèn hắt xuống sân: [x, z, bán kính, màu]
+  const pool = (a, r, size, color) => lights.push([Math.sin(a) * r, Math.cos(a) * r, size, color]);
   const std = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: .85, ...extra });
   const brick = std(0xffffff, { map: bricks() });
   const tile = std(0x8a3a24, { roughness: .6 });
@@ -139,6 +177,7 @@ export function makeDecor({ scene, calm, glow }) {
   for (const side of [-1, 1]) for (let i = 0; i < SEGS; i++) {
     const a = Math.PI + side * (FIRST + ((i + .5) * (SPAN - FIRST)) / SEGS);
     const g = group(Math.sin(a) * WALL_R, Math.cos(a) * WALL_R, WALL_R - 1);
+    pool(a, WALL_R - 1.5, 2.6, i % 2 ? 'rgba(255,172,82,.26)' : 'rgba(255,96,62,.24)');
     put(g, wall, brick, 0, .75, 0);
     const roof = put(g, cap, tile, 0, 1.66, 0);
     roof.rotation.z = Math.PI / 2;
@@ -159,6 +198,7 @@ export function makeDecor({ scene, calm, glow }) {
   for (let i = 0; i < BACKS; i++) {
     const a = -REST + ((i + .5) * REST * 2) / BACKS;
     const g = group(Math.sin(a) * WALL_R, Math.cos(a) * WALL_R, WALL_R - 1, true);
+    pool(a, WALL_R - 1.5, 2.6, i % 2 ? 'rgba(255,96,62,.24)' : 'rgba(255,172,82,.26)');
     const stretch = wide / len;
     put(g, wall, brick, 0, .75, 0).scale.x = stretch;
     const roof = put(g, cap, tile, 0, 1.66, 0);
@@ -176,6 +216,7 @@ export function makeDecor({ scene, calm, glow }) {
   }
 
   // ---------- cổng ----------
+  for (const x of [-1.9, 1.9]) lights.push([x, -WALL_R + 1.4, 3.2, 'rgba(255,110,66,.3)']);
   const gate = group(0, -WALL_R - .2, WALL_R - 4);
   for (const x of [-2.7, 2.7]) {
     put(gate, box(.85, .35, .85), stone, x, .17, 0);
@@ -277,7 +318,54 @@ export function makeDecor({ scene, calm, glow }) {
     });
   }
 
+  paintGround(scene, lights);
+
   // ---------- trời đêm ----------
+  // vòm trời chuyển màu: chân trời còn ửng đèn làng, lên cao xanh thẫm
+  const dome = new THREE.SphereGeometry(55, 32, 24), tone = [], c = new THREE.Color(), up = dome.attributes.position;
+  const STOPS = [[-1, 0x0b1f24], [0, 0x23434e], [.07, 0x3b4a5c], [.2, 0x17304a], [.5, 0x0a1830], [1, 0x050a1a]].map(([h, hex]) => [h, new THREE.Color(hex)]);
+  for (let i = 0; i < up.count; i++) {
+    const h = up.getY(i) / 55, n = Math.max(1, STOPS.findIndex(([at]) => at >= h)), [h0, c0] = STOPS[n - 1], [h1, c1] = STOPS[n];
+    c.lerpColors(c0, c1, Math.min(1, Math.max(0, (h - h0) / (h1 - h0))));
+    tone.push(c.r, c.g, c.b);
+  }
+  dome.setAttribute('color', new THREE.Float32BufferAttribute(tone, 3));
+  put(scene, dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })).renderOrder = -1;
+  // bóng làng xa: mái rạ, cây đa, hàng cau, vài ô cửa còn sáng đèn
+  const village = canvasTexture(2048, 256, (g, w, h) => {
+    let seed = 7;
+    const any = (a, b) => a + ((seed = (seed * 16807) % 2147483647) / 2147483647) * (b - a); // vẽ lại vẫn ra đúng làng ấy
+    const dot = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+    for (const [color, base, size] of [['#1c3540', 40, .8], ['#10252b', 0, 1]]) { // lớp xa nhạt hơn lớp gần
+      g.fillStyle = g.strokeStyle = color;
+      g.fillRect(0, h - 46 - base * .5, w, 46 + base * .5);
+      for (let x = 20; x < w - 20; x += any(60, 120) * size) {
+        const y = h - 42 - base * .5, what = any(0, 1);
+        if (what < .42) { // nhà mái rạ
+          const half = any(34, 62) * size, tall = any(30, 52) * size;
+          g.fillRect(x - half * .72, y - tall * .5, half * 1.44, tall * .6);
+          g.beginPath(); g.moveTo(x - half, y - tall * .45); g.lineTo(x - half * .5, y - tall); g.lineTo(x + half * .5, y - tall); g.lineTo(x + half, y - tall * .45); g.fill();
+          if (base === 0 && any(0, 1) < .6) { g.fillStyle = '#ffb85c'; g.fillRect(x - 6, y - tall * .36, 11, 11); g.fillStyle = color; }
+        } else if (what < .68) { // cau
+          const tall = any(90, 160) * size, lean = any(-10, 10);
+          g.lineWidth = 5 * size;
+          g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + lean * .3, y - tall * .6, x + lean, y - tall); g.stroke();
+          g.lineWidth = 4 * size;
+          for (let i = 0; i < 6; i++) {
+            const a = Math.PI + (i / 5) * Math.PI, far = any(24, 36) * size;
+            g.beginPath(); g.moveTo(x + lean, y - tall); g.quadraticCurveTo(x + lean + Math.cos(a) * far * .7, y - tall + Math.sin(a) * far * .8, x + lean + Math.cos(a) * far, y - tall + Math.sin(a) * far * .2 + 10); g.stroke();
+          }
+        } else { // cây đa, khóm tre
+          const r = any(28, 50) * size;
+          g.fillRect(x - 6, y - r, 12, r);
+          for (let i = 0; i < 9; i++) dot(x + any(-r, r), y - r - any(0, r * .7), any(r * .35, r * .62));
+        }
+      }
+    }
+  });
+  village.wrapS = THREE.RepeatWrapping;
+  village.repeat.set(2, 1);
+  put(scene, new THREE.CylinderGeometry(30, 30, 9, 64, 1, true), new THREE.MeshBasicMaterial({ map: village, side: THREE.BackSide, alphaTest: .5, fog: false }), 0, FLOOR + 4.5, 0);
   const moon = put(scene, new THREE.CircleGeometry(1.7, 40), new THREE.MeshBasicMaterial({ color: 0xfff3cf, fog: false }), -13, 11, -34);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xfff0c8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
   halo.scale.setScalar(13);

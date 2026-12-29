@@ -59,6 +59,8 @@ button.link { background: none; border: 0; padding: 8px 2px; margin-top: 8px; te
 /* ---------- bàn chơi ---------- */
 #game { position: fixed; inset: 0; pointer-events: none; }
 .in-lobby #game, .in-lobby #labels { display: none; }
+/* bốn góc tối nhẹ, gom mắt vào chiếu; nằm ngay trên cảnh 3D, dưới mọi chữ và nút */
+#shade { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(120% 95% at 50% 46%, transparent 55%, rgb(3 10 14 / .5)); }
 #game > * { pointer-events: auto; }
 header { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 12px 0; pointer-events: none !important; }
 header button { pointer-events: auto; background: rgb(18 49 58 / .85); font-size: 14px; }
