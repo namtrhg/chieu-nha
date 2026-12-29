@@ -1330,3 +1330,85 @@ test('chích điện trúng người cũng tính như ném: nhiều quá thì b�
   for (let i = 0; i < HEAT.max; i++) room.heat(x);
   assert.deepEqual([room.mugs.length, room.mugs[0].lan, room.mugs[0].nem, room.mugs[0].bribed], [1, 2, HEAT.max, false]);
 });
+
+const fast = { ...times, turn: 12, result: 5000 };
+const seat = (room, names) => names.map((name) => {
+  const got = [];
+  room.add({ name, ws: { readyState: 1, send: (m) => got.push(JSON.parse(m)), close() {} } });
+  return { got, p: room.players.at(-1), state: () => got.findLast((m) => m.t === 'state') };
+});
+const until = async (fn, ms = 8000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 5))) if (fn()) return;
+  throw new Error('hết giờ chờ: ' + fn);
+};
+function typhuTable(t, names, roomTimes = fast) {
+  const room = new Room('TEST', { game: 'typhu', times: roomTimes, onEmpty() {} });
+  t.after(() => room.destroy());
+  const seats = seat(room, names);
+  room.newRound();
+  for (const s of seats) room.bet(s.p, room.stake);
+  return { room, seats };
+}
+
+test('cờ tỉ phú: chơi trọn ván, người nhất ăn cược của từng người, sổ cân', async (t) => {
+  const { room, seats: [a] } = typhuTable(t, ['An', 'Bình', 'Chi']);
+  assert.equal(room.phase, 'roll');
+  assert.equal(a.state().cty.order.length, 3);
+  await until(() => room.phase === 'result'); // không ai bấm: hết giờ tự gieo, không tự mua
+  const net = [...room.book.values()].map((r) => r.net);
+  assert.equal(sum(net), 0);
+  assert.equal(Math.max(...net), room.stake * 2);
+  assert.ok(a.state().players.every((p) => /xu|Phá sản/.test(p.hands[0].label)));
+});
+
+test('cờ tỉ phú: chỉ người tới lượt đi được, lệnh lạ bị bỏ qua', (t) => {
+  const { room } = typhuTable(t, ['An', 'Bình'], DEFAULT_TIMES);
+  const turn = room.players.find((p) => p.id === room.cty.turn), other = room.players.find((p) => p !== turn);
+  room.ctyDo(other, 'roll');
+  for (const a of ['toString', 'constructor', 'bust', 'endTurn', 'quit']) room.ctyDo(turn, a);
+  room.ctyDo(turn, 'build', '1');
+  assert.equal(room.cty.moves, 0);
+  assert.equal(room.players.length, 2);
+  room.ctyDo(turn, 'roll');
+  assert.equal(room.cty.moves, 1);
+});
+
+test('cờ tỉ phú: rời bàn đúng lượt thì ván đi tiếp, người rời vẫn trả cược', (t) => {
+  const { room } = typhuTable(t, ['An', 'Bình', 'Chi'], DEFAULT_TIMES);
+  const gone = room.players.find((p) => p.id === room.cty.turn);
+  room.leave(gone);
+  assert.notEqual(room.cty.turn, gone.id);
+  assert.equal(room.phase, 'roll');
+  room.leave(room.players.find((p) => p.id === room.cty.turn));
+  assert.equal(room.phase, 'result'); // còn một người: thắng luôn
+  assert.equal(sum([...room.book.values()].map((r) => r.net)), 0);
+  assert.equal(room.book.get(gone.id).net, -room.stake);
+});
+
+test('cờ tỉ phú: người tới lượt rớt mạng thì máy gieo hộ', async (t) => {
+  const { room } = typhuTable(t, ['An', 'Bình'], { ...fast, turn: 200 });
+  const p = room.players.find((q) => q.id === room.cty.turn);
+  p.ws = null;
+  room.checkProgress();
+  await until(() => room.cty.moves > 0, 160);
+});
+
+test('cờ tỉ phú: qua mạng, bàn 6 chỗ, gieo xong máy khách thấy quân đi', async (t) => {
+  const { url, port } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An', game: 'typhu', open: true });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await b.until((c) => c.state?.players.length === 2);
+  const list = await (await fetch(`http://localhost:${port}/rooms`)).json();
+  assert.equal(list.rooms?.[0]?.seats ?? list[0].seats, 6);
+  a.send({ t: 'start' });
+  await a.until((c) => c.state.phase === 'betting');
+  for (const c of [a, b]) c.send({ t: 'bet', amount: a.state.stake });
+  await a.until((c) => c.state.phase === 'roll' && c.state.cty);
+  await b.until((c) => c.state.phase === 'roll' && c.state.cty);
+  const mover = a.state.cty.turn === a.state.me ? a : b;
+  mover.send({ t: 'co', a: 'roll' });
+  await a.until((c) => c.state.cty.moves === 1);
+  assert.ok(a.state.cty.path.via.length > 0);
+  assert.equal(a.state.cty.dice.length, 2);
+});

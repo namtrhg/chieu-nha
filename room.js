@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { GAMES, NOTES, STAKES, validBet, nextBanker, canCheck, isFull, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS, MAX_PLAYERS } from './shared/rules.js';
 import { botBets, outcome, payout, readDice, total as sumBets, validBets } from './shared/baucua.js';
 import { TienLen, dealSize, suggest } from './shared/tienlen.js';
+import { CELLS, GROUPS, TyPhu, botMove } from './shared/typhu.js';
 import { CELL, EMOTES, GANG, HEAT, BRIBE, COP, KICK_REACH, MASKS, PANDA, SEAT_R, SMOKE, SPICE, SPICE_START, TABLE_FAR, WALK_FAR, WALK_NEAR, ZAP_REACH, botLine, facesAt, kindly, mcLine, pandaHit, pandaResult, punished, seatAngle, smelly, throwsAt, walkAngle, penClamp, penPoint } from './shared/fun.js';
 
 const HISTORY = 200;
@@ -14,6 +15,7 @@ export const DEFAULT_TIMES = {
   door: 15000, // xì dách: thêm giờ cho mỗi cửa từ cửa thứ hai
   check: 5000, // xì dách: thêm giờ cho cái với mỗi người phải xét từ người thứ hai
   deal: 2500,  // tiến lên: chờ chia xong mới tính giờ
+  tumble: 900, hop: 170, // cờ tỉ phú: chờ xúc xắc lăn xong, rồi quân nhảy từng ô, mới tính giờ
   grace: 30000, // rớt mạng: giữ ghế chừng này rồi mới gỡ, sau đó vẫn quay lại được (xem back)
   bye: 5000,    // đóng hẳn tab: gỡ nhanh, chỉ chừa đủ lúc tải lại trang
   keep: 300000, // cả bàn cùng rớt (chủ bàn khoá máy, sang Zalo gửi link): giữ bàn chừng này
@@ -31,8 +33,9 @@ export const DEFAULT_TIMES = {
   emote: 2500, // mỗi người làm động tác cách nhau ít nhất chừng này
   face: 1500,  // bị ném tới tấp: giữ một mặt gấu trúc ít nhất chừng này cho kịp đọc
 };
-const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', shake: 'shake', result: 'result' };
-const DEALT = ['peek', 'play', 'dealer', 'turn', 'shake'];
+const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', shake: 'shake', roll: 'turn', buy: 'turn', result: 'result' };
+const DEALT = ['peek', 'play', 'dealer', 'turn', 'shake', 'roll', 'buy'];
+const TYPHU_MOVES = ['roll', 'buy', 'skip', 'build', 'bail'];
 
 export class Room {
   constructor(code, { game, isPublic, times, onEmpty }) {
@@ -46,6 +49,8 @@ export class Room {
     this.spice = SPICE_START; // mức đùa
     this.dice = null;             // bầu cua: ba mặt vừa ra
     this.tl = null;
+    this.cty = null;              // cờ tỉ phú đang chơi
+    this.ctyNews = [];
     this.lastWinner = null;
     this.deadline = 0;
     this.total = 0;
@@ -170,6 +175,11 @@ export class Room {
     else if (this.phase === 'play' && p.inRound && p.id !== this.bankerId) this.autoPlay(p);
     else if (this.phase === 'dealer' && p.id === this.bankerId) return this.autoDealer();
     else if (this.phase === 'shake' && p.id === this.bankerId) return this.openBowl();
+    else if ((this.phase === 'roll' || this.phase === 'buy') && p.inRound) {
+      const turn = this.cty.turn;
+      this.cty.quit(p.id);
+      if (this.cty.over || turn === p.id) return this.ctyStep();
+    }
     else if (this.phase === 'betting') {
       const active = this.active;
       if (active.length < 2) this.toWaiting();
@@ -225,7 +235,8 @@ export class Room {
     this.setPhase('waiting');
     this.game = this.nextGame;
     this.stake = this.nextStake;
-    this.tl = this.dice = null;
+    this.tl = this.dice = this.cty = null;
+    this.ctyNews = [];
     if (!this.rules.role) this.bankerId = null;
     this.players = this.players.filter((p) => !p.left);
     for (const p of this.players) Object.assign(p, this.blank());
@@ -342,9 +353,9 @@ export class Room {
       this.notice(this.rules.role ? 'Chưa ai đặt cược, bấm Bắt đầu khi sẵn sàng' : 'Chưa đủ người vào ván, bấm Bắt đầu khi sẵn sàng');
       return this.broadcast();
     }
-    if (this.rules.dice) {
+    if (this.rules.dice || this.rules.board) {
       for (const p of this.active) p.hands = [{ cards: [], shown: false, done: true, checked: false, against: null, delta: 0, label: '' }];
-      return this.startShake();
+      return this.rules.dice ? this.startShake() : this.startTyPhu();
     }
     // Nhiều cửa thì một bộ bài có thể không đủ để rút: trộn thêm bộ nữa.
     const hands = this.active.reduce((n, p) => n + p.doors, 0);
@@ -561,6 +572,73 @@ export class Room {
     this.settle(() => this.newRound());
   }
 
+  // ---------- cờ tỉ phú ----------
+  startTyPhu() {
+    this.cty = new TyPhu(this.active.map((p) => p.id), randomInt);
+    this.ctyStep(this.times.deal || 0);
+  }
+
+  /** Sau mỗi nước: kể chuyện vừa xảy ra, rồi hẹn giờ cho người tới lượt. extra: chờ máy khách diễn xong. */
+  ctyStep(extra = 0) {
+    const cty = this.cty;
+    this.ctyTell();
+    if (cty.over) return this.finishTyPhu();
+    const p = this.players.find((q) => q.id === cty.turn);
+    this.setPhase(cty.step, () => this.ctyAuto(p), extra);
+    if (p.bot || p.left) this.later(this.times.botAct.map((ms) => ms + extra), () => this.ctyAuto(p));
+    this.broadcast();
+    this.checkProgress();
+  }
+
+  ctyTell() {
+    const news = this.cty.news.splice(0);
+    if (!news.length) return;
+    this.ctyNews = news;
+    const who = (id) => this.players.find((q) => q.id === id)?.name ?? 'Có người';
+    for (const n of news) {
+      if (n.kind === 'bust') {
+        this.notice(`${who(n.id)} phá sản, bán cả dép!`, 'trombone', { say: true, late: true });
+        this.panda([[n.id, 'chay']], true);
+      } else if (n.kind === 'group') {
+        this.notice(`${who(n.id)} gom trọn ${GROUPS[CELLS[n.cell].group].name}`, 'cheer', { late: true });
+        this.panda([[n.id, 'dam']], true);
+      } else if (n.kind === 'ward' || n.kind === 'triple') {
+        this.notice(`${who(n.id)} bị mời lên phường`, 'siren', { late: true });
+      } else if (n.kind === 'rent' && n.amount >= 200) {
+        this.notice(`${who(n.id)} đóng cho ${who(n.to)} ${n.amount} xu!`, 'omg', { late: true });
+        this.panda([[n.id, 'thua']], true);
+      }
+    }
+  }
+
+  ctyDo(p, a, cell) {
+    const cty = this.cty;
+    if ((this.phase !== 'roll' && this.phase !== 'buy') || !TYPHU_MOVES.includes(a) || (a === 'build' && !Number.isInteger(cell))) return;
+    const moves = cty.moves;
+    if (!cty[a](p.id, cell)) return;
+    const steps = cty.path?.via.length || 0;
+    this.ctyStep(cty.moves === moves ? 0 : (this.times.tumble || 0) + (this.times.hop || 0) * steps);
+  }
+
+  /** Máy tự tính nước; người hết giờ thì tự gieo, còn đang hỏi mua thì thôi (không tiêu tiền thay ai). */
+  ctyAuto(p) {
+    if (!this.cty || this.cty.turn !== p.id) return;
+    const m = p.bot ? botMove(this.cty) : { a: this.phase === 'buy' ? 'skip' : 'roll' };
+    this.ctyDo(p, m.a, m.cell);
+  }
+
+  /** Người đứng đầu ăn mức cược của từng người còn lại. */
+  finishTyPhu() {
+    const cty = this.cty, ranks = cty.ranks(), winner = ranks[0];
+    for (const p of this.active) {
+      p.delta = p.id === winner ? p.bet * (this.active.length - 1) : -p.bet;
+      p.place = ranks.indexOf(p.id);
+      Object.assign(p.hands[0], { shown: true, delta: p.delta, label: cty.alive(p.id) ? `Gia tài ${cty.worth(p.id)} xu` : 'Phá sản' });
+    }
+    this.lastWinner = winner;
+    this.settle(() => this.newRound());
+  }
+
   // ---------- bầu cua ----------
   /** Úp bát xong chờ cái mở. Xúc xắc chỉ gieo lúc mở, nên chưa mở thì không ai xem lén được. */
   startShake() {
@@ -611,6 +689,11 @@ export class Room {
       const tl = this.tl, moved = tl.trick;
       const wait = Math.round(this.times.turn / 4);
       if (away(p)) this.later([wait, wait], () => { if (this.tl === tl && tl.trick === moved && away(p)) this.autoTurn(p); });
+    } else if (this.phase === 'roll' || this.phase === 'buy') {
+      const p = this.players.find((q) => q.id === this.cty.turn);
+      const cty = this.cty, moves = cty.moves, phase = this.phase;
+      const wait = Math.round(this.times.turn / 4);
+      if (away(p)) this.later([wait, wait], () => { if (this.cty === cty && cty.moves === moves && this.phase === phase && away(p)) this.ctyAuto(p); });
     } else if (this.phase === 'shake') {
       if (away(this.banker)) this.later([this.times.shake / 4, this.times.shake / 4], () => { if (away(this.banker)) this.openBowl(); });
     }
@@ -955,6 +1038,7 @@ export class Room {
       left: Math.max(0, this.deadline - Date.now()), total: this.total, soon: !!this.soon,
       stake: this.stake, nextStake: this.nextStake, spice: this.spice,
       tl: this.tl && this.viewTienLen(), dice: this.dice, mugs: this.mugs,
+      cty: this.cty && { ...this.cty.view(), news: this.ctyNews },
       bankerId: this.bankerId, nextBankerId: this.phase === 'result' && this.rules.role ? this.nextBankerId : null,
       hostId: this.host?.id, me: me.id,
       players: this.players.map((p) => ({

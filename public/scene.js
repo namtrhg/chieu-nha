@@ -8,6 +8,7 @@ import { DRAW, RELEASE, SHOCK, makeAvatar } from './avatars.js';
 import { makeProp, makeArcs, makeBits, HITS } from './props.js';
 import { titles } from '/shared/fun.js';
 import { makeBauCua } from './baucua.js';
+import { makeTyPhu } from './typhu.js';
 import { SOLID, cellSpot, makeCorners } from './corner.js';
 import { DECOR_SOLID, makeDecor } from './decor.js';
 
@@ -239,6 +240,7 @@ let focus = 0;           // xì dách: cửa đang cầm trên tay
 let game = null;
 let lift = 0;
 let baucua = null;       // chiếu, bát và xúc xắc bầu cua; chơi tới mới dựng
+let typhu = null;        // bàn cờ tỉ phú, cũng vậy
 let corners = null;      // chuồng, cảnh sát, góc hút thuốc
 let pileKey = '';        // tiến lên: bộ bài đang nằm giữa bàn
 let selected = new Set();
@@ -665,6 +667,7 @@ export function showLobby() {
   cards.clear(); leaving.clear();
   marker.visible = false;
   baucua?.root.removeFromParent(); baucua = null;
+  typhu?.root.removeFromParent(); typhu = null;
   corners?.clear();
   if (!lobbyCards.length) {
     lobbyCards = [39, 26, 13].map((face, i) => {
@@ -728,7 +731,7 @@ export function sync(s) {
     if (seat.hat !== p.hat) { seat.hat = p.hat; seat.avatar?.setHat(p.hat); }
     if (p.id !== meId) carry(p.id, p.hold); // món của mình thì theo nút vừa bấm, khỏi chờ máy chủ
     if (seat.punish === undefined || s.phase !== 'result') punish(p.id, seat, p.punish); // vừa hết ván thì chờ lật bài, xem celebrate
-    const bet = tienlen || game === 'baucua' || s.phase === 'result' || s.phase === 'waiting' ? 0 : p.bet * p.doors;
+    const bet = tienlen || game === 'baucua' || game === 'typhu' || s.phase === 'result' || s.phase === 'waiting' ? 0 : p.bet * p.doors;
     if (bet !== seat.bet) {
       if (bet) hooks.sound('chip');
       seat.bet = bet;
@@ -746,8 +749,8 @@ export function sync(s) {
   s.players.filter((p) => p.jail).forEach((p, i) => { seats.get(p.id).spot = i; });
 
 
-  const holder = tienlen ? s.tl?.turn : s.bankerId; // đĩa vàng: nhà cái, hoặc người đến lượt
-  marker.visible = seats.has(holder) && s.phase !== 'waiting';
+  const holder = tienlen ? s.tl?.turn : game === 'typhu' ? s.cty?.turn : s.bankerId; // đĩa vàng: nhà cái, hoặc người đến lượt
+  marker.visible = seats.has(holder) && s.phase !== 'waiting' && game !== 'typhu'; // cờ tỉ phú đã có khung sáng quanh ô
   if (marker.visible) marker.userData.id = holder;
 
   const dealt = ['peek', 'play', 'dealer', 'turn', 'result'].includes(s.phase);
@@ -759,7 +762,7 @@ export function sync(s) {
     cards = new Map();
     roundKey = key;
     dealEnd = 0; pileKey = ''; focus = 0;
-    dealing = !!key && lastPhase === 'betting' && game !== 'baucua';
+    dealing = !!key && lastPhase === 'betting' && game !== 'baucua' && game !== 'typhu';
     if (tienlen) {
       if (dealing) {
         const n = s.players.filter((p) => p.inRound).length;
@@ -791,6 +794,12 @@ export function sync(s) {
     const show = baucua.sync(s, clock);
     if (show) dealEnd = clock + show; // tiền, thẻ kết quả, nhân vật đều chờ mở bát xong
   } else baucua?.root.removeFromParent();
+  if (game === 'typhu') {
+    typhu ??= makeTyPhu({ sound: (name) => hooks.sound(name), calm });
+    if (!typhu.root.parent) scene.add(typhu.root);
+    const show = typhu.sync(s, clock, angles);
+    if (show) dealEnd = clock + show; // nút, thẻ kết quả đều chờ quân tới nơi
+  } else typhu?.root.removeFromParent();
   lastPhase = s.phase;
 }
 
@@ -1205,7 +1214,7 @@ export function faceUp() {
     }
   }
   const list = Object.values(groups);
-  for (const [x0, y0, z0, x1, y1, z1, weight] of baucua?.root.parent ? baucua.solid() : []) {
+  for (const [x0, y0, z0, x1, y1, z1, weight] of [...(baucua?.root.parent ? baucua.solid() : []), ...(typhu?.root.parent ? typhu.solid() : [])]) {
     const g = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, weight };
     for (const cx of [x0, x1]) for (const cy of [y0, y1]) for (const cz of [z0, z1]) {
       vA.set(cx, cy, cz).project(camera);
@@ -1246,8 +1255,8 @@ export function start(onFrame) {
       // đẩy bàn sang phải (màn rộng) hoặc lên trên (điện thoại) để nhường chỗ cho form
       lookTo.set(wide ? -Math.cos(a) * 2.6 : 0, wide ? 1.2 : -1.9, wide ? Math.sin(a) * 2.6 : 0);
     } else {
-      const far = Math.min(2.6, Math.max(1, (wide ? 1.52 : 1.16) / camera.aspect));
-      const top = game === 'baucua' ? 1 : 0; // chiếu bầu cua nằm phẳng: nhìn từ cao hơn cho rõ hình
+      const far = Math.min(2.6, Math.max(1, (wide ? 1.52 : 1.16) / camera.aspect)) * (game === 'typhu' ? .82 : 1); // quán xá nhỏ: ghé sát thêm
+      const top = game === 'baucua' ? 1 : game === 'typhu' ? 1.35 : 0; // chiếu bầu cua, bàn cờ nằm phẳng: nhìn từ cao hơn cho rõ
       const above = Math.max(top, wide ? 0 : (1 - tight) * 3); // màn dọc đông người: nhìn từ cao hơn cho hai bên giãn ra
       // về ghế thì đi vòng theo chiều gần hơn, không bay ngang qua bàn
       if (roam) { stepRoam(dt); yaw = roam.yaw; } else yaw = Math.abs(yaw) < .001 ? 0 : yaw - Math.sign(yaw) * Math.min(Math.abs(yaw) * (1 - Math.exp(-dt * 7)), dt * 4);
@@ -1311,6 +1320,7 @@ export function start(onFrame) {
     for (const c of leaving) { c.update(dt); if (clock > c.dieAt) { c.dispose(); leaving.delete(c); } }
 
     if (baucua?.root.parent) baucua.update(clock, camera);
+    if (typhu?.root.parent) typhu.update(clock);
     updateAim();
     updateBlows();
     updateZaps();

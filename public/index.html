@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Chiếu Nhà: 3 cây, xì dách, tiến lên, bầu cua 3D cùng bạn bè</title>
-<meta name="description" content="Chơi 3 cây, xì dách, tiến lên và bầu cua 3D nhiều người trên trình duyệt, có sổ ghi lời lỗ, không cần đăng nhập.">
+<title>Chiếu Nhà: sân chơi 3D nhiều trò cùng bạn bè</title>
+<meta name="description" content="Sân chơi 3D nhiều người trên trình duyệt: ném đồ, đi dạo, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách. Không cần đăng nhập.">
 <meta name="theme-color" content="#0b1f24">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/vendor/fonts/phudu/700.css">
@@ -16,12 +16,12 @@
 </script>
 </head>
 <body class="in-lobby">
-<canvas id="scene" aria-label="Bàn chơi bài"></canvas>
+<canvas id="scene" aria-label="Sân chơi 3D"></canvas>
 <div id="labels"></div>
 
 <main id="lobby">
   <h1>Chiếu Nhà</h1>
-  <p class="lead">3 cây, xì dách, tiến lên, bầu cua cùng bạn bè. Tiền chỉ ghi sổ, không cần tài khoản.</p>
+  <p class="lead">Sân chơi của cả nhóm: ném đồ, đi dạo, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách. Không cần tài khoản, tiền chỉ ghi sổ.</p>
   <form id="joinForm" autocomplete="off">
     <label for="name">Tên của bạn</label>
     <input id="name" maxlength="16" placeholder="Ví dụ: Anh Tèo">
@@ -32,6 +32,7 @@
       <label><input type="radio" name="game" value="xidach"><span>Xì dách</span></label>
       <label><input type="radio" name="game" value="tienlen"><span>Tiến lên</span></label>
       <label><input type="radio" name="game" value="baucua"><span>Bầu cua</span></label>
+      <label><input type="radio" name="game" value="typhu"><span>Cờ tỉ phú</span></label>
     </fieldset>
     <label class="check"><input type="checkbox" id="openRoom" checked><span>Hiện bàn ở sảnh, ai cũng vào được</span></label>
     <button type="submit" id="createBtn" class="primary" data-mode="create">Tạo bàn rủ bạn</button>
@@ -99,6 +100,7 @@
       <label><input type="radio" name="next" value="xidach"><span>Xì dách</span></label>
       <label><input type="radio" name="next" value="tienlen"><span>Tiến lên</span></label>
       <label><input type="radio" name="next" value="baucua"><span>Bầu cua</span></label>
+      <label><input type="radio" name="next" value="typhu"><span>Cờ tỉ phú</span></label>
     </fieldset>
     <div id="stakeMenu"></div>
     <fieldset class="seg" id="spiceSwitch">
@@ -112,6 +114,12 @@
   </div>
   <div class="row"><button data-open="settings">Cài đặt</button><button data-open="rules">Luật chơi</button></div>
   <form method="dialog"><button class="primary">Đóng</button></form>
+</dialog>
+
+<dialog id="map" aria-labelledby="mapTitle">
+  <h2 id="mapTitle">Đất xóm mình</h2>
+  <div id="board"></div>
+  <form method="dialog"><button class="primary" autofocus>Đóng</button></form>
 </dialog>
 
 <dialog id="settings" aria-labelledby="settingsTitle">
@@ -163,6 +171,14 @@
     <li>Sáu cửa: nai, bầu, gà, cá, cua, tôm. Mỗi người đặt tiền lên một hoặc nhiều cửa, rồi <b>cái</b> lắc ba xúc xắc và mở bát.</li>
     <li>Cửa ra <b>một, hai, ba mặt</b> thì ăn 1, 2, 3 lần tiền đặt ở cửa đó. Cửa không ra thì mất tiền cửa đó cho cái.</li>
     <li>Ván nào cũng chuyền cái cho người ngồi kế. Hết giờ mà cái chưa mở thì bát tự mở.</li>
+  </ul>
+  <h3>Cờ tỉ phú</h3>
+  <ul>
+    <li>2 đến 6 người, mỗi người có <b>1.500 xu</b>. Xu chỉ dùng trong ván, không ghi vào sổ.</li>
+    <li>Tới lượt thì gieo hai xúc xắc. Đứng vào quán chưa có chủ thì được mua; đứng vào quán của người khác thì trả tiền ghé. Đi qua cổng làng lãnh 200 xu. Gieo đôi được gieo tiếp, ba lần đôi liền thì lên phường.</li>
+    <li>Gom đủ <b>hai quán cùng màu</b> thì tiền ghé gấp đôi và được cơi tầng, tối đa 3 tầng, mỗi lượt một tầng. Chủ cả hai bến thu 120 xu thay vì 40.</li>
+    <li>Thiếu tiền thì tự bán tầng rồi bán quán nửa giá, vẫn thiếu thì phá sản. Hết giờ thì máy gieo hộ, nhưng không mua hộ.</li>
+    <li>Sau <b>12 vòng</b>, hoặc khi chỉ còn một người, ai gia tài lớn nhất thắng và ăn mức cược của từng người còn lại.</li>
   </ul>
   <h3>Cách chơi</h3>
   <p>Tiến lên: chạm lá bài để chọn rồi bấm Đánh, hoặc bấm Gợi ý. 3 cây và xì dách: kéo lá bài từ mép để nặn từ từ, hoặc chạm một cái để lật ngay. Bầu cua: chọn tờ tiền rồi chạm vào từng cửa, chạm nhiều lần thì cộng thêm. Lỡ đặt nhầm thì bấm Đổi cược trước khi chia bài. Hết giờ mà chưa đặt cược thì nghỉ ván đó.</p>

@@ -1,6 +1,6 @@
 # Chiếu Nhà
 
-Game bài 3D nhiều người chơi trên trình duyệt, ưu tiên điện thoại: 3 cây, xì dách (đặt 1 đến 3 cửa), tiến lên miền Nam (tối đa 6 người một ván) và bầu cua. Không cần đăng nhập. Tiền trong game chỉ là con số ghi vào sổ, không có giao dịch thật. Cần Node.js 18 trở lên.
+Sân chơi 3D nhiều người trên trình duyệt, ưu tiên điện thoại, trộn nhiều trò chứ không chỉ chơi bài: ném đồ và đi dạo quanh sân, bầu cua, cờ tỉ phú (tối đa 6 người), 3 cây, xì dách (đặt 1 đến 3 cửa), tiến lên miền Nam (tối đa 6 người một ván). Không cần đăng nhập. Tiền trong game chỉ là con số ghi vào sổ, không có giao dịch thật. Cần Node.js 18 trở lên.
 
     npm install
     npm start        # http://localhost:3300, đổi cổng: PORT=8080 npm start
@@ -10,6 +10,7 @@ Chơi cùng Wi-Fi: bấm nút "Mời" trong bàn để chép link có địa ch�
 
 - `shared/rules.js`: luật 3 cây và xì dách, mệnh giá tiền, mức cược tối đa, số cửa tối đa
 - `shared/baucua.js`: luật bầu cua, đặt cửa, tính tiền, máy đặt
+- `shared/typhu.js`: luật cờ tỉ phú, 28 ô, lá bài, và cách máy đi (dùng trong test); `public/typhu.js` dựng bàn cờ 3D, `public/town.js` dựng quán xá quanh bàn
 - `shared/tienlen.js`: luật tiến lên, tính tiền chặt heo, thối heo, cóng, tới trắng, và cách máy chọn bài
 - `shared/fun.js`: tình huống nào kêu tiếng gì, câu chọc nhau, câu máy nói, câu MC, danh hiệu, các món ném được, hình phạt người thua, động tác nhân vật; bản thân các tiếng nằm ở `public/sound.js`, file thu thật và nguồn ở `public/sfx/`
 - `public/props.js`: hình 3D của đồ ném, mảnh vụn và pháo giấy; `public/music.js`: nhạc nền tự soạn (đàn tranh, sáo). Bảng Cài đặt chỉnh nhạc, tiếng động, MC, rung, lưu trong máy người chơi. MC đọc bằng giọng tiếng Việt cài sẵn trong máy, máy không có thì nút tự ẩn

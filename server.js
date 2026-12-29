@@ -196,6 +196,7 @@ export function createGame({ times = {} } = {}) {
         case 'play': return room.play(player, m.cards);
         case 'pass': return room.pass(player);
         case 'open': return room.open(player);
+        case 'co': return room.ctyDo(player, m.a, m.cell);
         case 'setStake': return isHost && room.setStake(m.amount);
         case 'setGame': return isHost && room.setGame(m.game);
         case 'setSpice': return isHost && room.setSpice(m.level);

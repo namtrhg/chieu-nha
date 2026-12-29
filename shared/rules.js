@@ -71,8 +71,9 @@ export const GAMES = {
   },
   // Luật chi tiết nằm ở tienlen.js
   tienlen: { name: 'Tiến lên', role: '', deck: ALL, deal: 13, seats: 6 },
-  // Trò không dùng bài: dice là lắc xúc xắc đặt cửa (baucua.js)
+  // Trò không dùng bài: dice là lắc xúc xắc đặt cửa (baucua.js), board là đi quân trên bàn cờ (typhu.js)
   baucua: { name: 'Bầu cua', role: 'Cái', dice: true },
+  typhu: { name: 'Cờ tỉ phú', role: '', board: true, seats: 6 },
 };
 
 /** Bài đặc biệt lớn nhất bàn (3 cây: 10 điểm/sáp; xì dách: xì dách/xì bàng) được làm cái ván sau. */
