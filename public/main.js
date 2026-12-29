@@ -254,7 +254,9 @@ function onState(s) {
   } else selected.clear();
   moveSounds(prev, s).forEach((name) => sound.play(name));
   view.setSelected(selected);
+  const staging = view.dramaId(); // đang lật bài kiểu thần bài
   view.sync(s);
+  if (prev && s.spirit && s.spirit !== prev.spirit) afterDeal(0, () => { sound.play('spirit'); toast(s.spirit === s.me ? 'Thần bài nhập vào bạn!' : `Thần bài nhập vào ${nameOf(s.spirit)}!`); });
   if (rolling(s) && s.cty.turn === s.me && prev?.cty?.turn !== s.me) setTimeout(alertTurn, 1000 * view.dealLeft());
   if ($('map').open) renderMap();
   if (me().jail) { if (!view.roaming()) view.setRoam(true); } // ngồi chuồng thì đứng trong chuồng cho cả bàn thấy
@@ -262,7 +264,8 @@ function onState(s) {
   if (!prev) roamSent = me().walk; // tải lại trang giữa lúc đi dạo thì báo là đã về ghế
   hearHands();
   nextDoor();
-  document.documentElement.style.setProperty('--late', `${(view.dealLeft() + (s.phase === 'result' ? 1 : .5)).toFixed(2)}s`);
+  // đổi --late giữa lúc đang lật chậm thì chữ đang chờ hiện ra sớm
+  if (turned || !staging) document.documentElement.style.setProperty('--late', `${(view.dealLeft() + (s.phase === 'result' ? 1 : .5)).toFixed(2)}s`);
   if (s.phase === 'result' && prev && turned) {
     const now = before; // hẹn giờ sau view.sync thì mới biết còn bao lâu bài mới lật xong
     setTimeout(() => { if (before === now && state) { settleUp(); renderTags(); renderHud(); } }, 1000 * (1.5 + view.dealLeft()));
@@ -301,6 +304,7 @@ function hearHands() {
     const key = `${k}:${h.count}`;
     if (!h.cards || !handOpen(h, k) || heard.has(key)) return;
     heard.add(key);
+    if (h.shown && state.spirit === state.me) return; // đã có tiếng của thần bài
     const fx = handSound(state.game, h.cards);
     if (fx) setTimeout(() => sound.play(fx), (h.shown ? 700 : 250) + 1000 * view.dealLeft());
   });
@@ -801,10 +805,12 @@ function renderHud() {
   const hand = open && GAMES[s.game].evaluate && s.game !== 'tienlen' ? GAMES[s.game].evaluate(cur.cards) : null;
   const tienlen = s.game === 'tienlen';
   const noBanker = !role(); // tiến lên, cờ tỉ phú: chủ bàn đặt một mức, ai vào ván thì bấm
+  const waits = view.dramaId() === s.me; // thần bài nhập vào mình: ăn thua chờ ngửa lá cuối
+  const told = (h) => !waits && (h.checked || s.phase === 'result');
   if (m.hands.length > 1) items.push({ name: 'Các cửa của bạn', picks: m.hands.map((h, k) => ({
     text: doorName(k),
-    sub: (handOpen(h, k) ? GAMES.xidach.evaluate(h.cards).label : 'chưa lật') + (h.checked || s.phase === 'result' ? `, ${h.delta ? signedShort(h.delta) : 'hoà'}` : ''),
-    tone: h.checked || s.phase === 'result' ? tone(h.delta) : '',
+    sub: (handOpen(h, k) ? GAMES.xidach.evaluate(h.cards).label : 'chưa lật') + (told(h) ? `, ${h.delta ? signedShort(h.delta) : 'hoà'}` : ''),
+    tone: told(h) ? tone(h.delta) : '',
     on: k === focus && s.phase !== 'result',
     fn: () => { setFocus(k); renderHud(); },
   })) });
@@ -873,7 +879,7 @@ function renderHud() {
       }) });
       if (!hand.bust && cur.count < MAX_CARDS) btn('Rút thêm', () => act({ t: 'hit' }), { primary: !ready });
     }
-  } else if (['play', 'dealer'].includes(s.phase) && cur?.checked && m.hands.length < 2) {
+  } else if (['play', 'dealer'].includes(s.phase) && cur?.checked && m.hands.length < 2 && !waits) {
     items.push({ hint: `${cur.label}${cur.against ? `, cái ${cur.against}` : ''}: ${cur.delta ? signedFull(cur.delta) : 'hoà'}` });
   }
 
@@ -1149,9 +1155,10 @@ function renderTags() {
     }
     const boss = p.id === state.bankerId && state.phase !== 'waiting', tl = state.tl;
     t.root.className = `tag${boss ? ' banker' : ''}${tl?.turn === p.id || (rolling(state) && state.cty.turn === p.id) ? ' turn' : ''}${p.walk == null ? '' : ' roam'}${p.online && !p.left ? '' : ' off'}`;
-    const title = badge(p, top);
+    const spirit = p.id === state.spirit, waits = p.id === view.dramaId();
+    const title = spirit ? ['Thần bài nhập', 'hot'] : badge(p, top);
     const cty = state.cty;
-    const key = JSON.stringify([p, title, boss, crowd, state.phase, tl && [tl.turn === p.id, tl.passed.includes(p.id), tl.places[p.id]], cty && [cty.turn === p.id, cty.cash[p.id], cty.jail.includes(p.id)]]);
+    const key = JSON.stringify([p, title, waits, boss, crowd, state.phase, tl && [tl.turn === p.id, tl.passed.includes(p.id), tl.places[p.id]], cty && [cty.turn === p.id, cty.cash[p.id], cty.jail.includes(p.id)]]);
     if (t.key === key) continue; // giữ nguyên DOM để hiệu ứng không chạy lại
     t.key = key;
     t.top = 0; // đo lại ở khung hình sau
@@ -1185,10 +1192,11 @@ function renderTags() {
       t.box.append(line);
     }
     if (state.phase === 'turn' && p.inRound) t.box.append(el('div', '', tl.places[p.id] ? tl.places[p.id] : `${p.hands[0].count} lá${tl.passed.includes(p.id) ? ', bỏ lượt' : ''}`));
-    if (state.phase !== 'waiting') p.hands.forEach((h, k) => {
+    if (state.phase !== 'waiting' && !waits) p.hands.forEach((h, k) => {
       if (!h.label) return;
       // bầu cua: ba con đã nằm giữa bàn, nhãn chỉ ghi ăn thua để khỏi che xúc xắc
-      const line = el('div', late, state.game === 'baucua' ? '' : `${many ? `${k + 1}: ` : ''}${h.label}`);
+      // người được nhập: chữ bật ra ngay khi lá cuối vừa ngửa
+      const line = el('div', spirit ? 'hand' : late, state.game === 'baucua' ? '' : `${many ? `${k + 1}: ` : ''}${h.label}`);
       if (state.phase === 'result' || h.checked) {
         const d = boss ? p.delta : h.delta; // cái chỉ có một tay bài nhưng ăn thua với mọi cửa
         line.append(' ', el('span', tone(d), d ? signedShort(d) : 'hoà'));
@@ -1348,6 +1356,23 @@ function splat({ stain, core }) {
   const drips = [-26, 4, 30].map((x) => `<rect x="${x}" y="20" width="${R(8, 13)}" height="${R(50, 100)}" rx="6"/>`).join('');
   return `<svg viewBox="-125 -125 250 250"><g fill="${hex(stain)}"><path d="M${mid(pts.at(-1), pts[0])}${d}Z"/>${drops}${drips}</g><ellipse cx="4" cy="4" rx="27" ry="25" fill="${hex(core)}"/><ellipse cx="-6" cy="-6" rx="7" ry="4" fill="#fff" opacity=".6" transform="rotate(-35 -6 -6)"/></svg>`;
 }
+let stagingTimer;
+/** Màn lật bài của thần bài: 'hush' trước khi lật, rồi 'good' hoặc 'bad' khi ngửa hết. */
+function onGrand(id, kind, sec) {
+  if (kind === 'hush') {
+    if (!view.roaming()) { // đang đi dạo thì bài không nhấc lên, khỏi làm mờ thẻ tên
+      document.body.classList.add('staging');
+      clearTimeout(stagingTimer);
+      stagingTimer = setTimeout(() => document.body.classList.remove('staging'), 1000 * (sec + 1));
+    }
+    return sound.suspense(sec);
+  }
+  sound.play(kind === 'good' ? 'grand' : 'choke');
+  if (kind === 'good') { word('THẦN BÀI!', innerHeight * .15); buzz([40, 60, 40, 60, 120]); }
+  else if (id === state?.me) { word('Sặc!', innerHeight * .15); buzz(80); }
+  else wordOn(id, 'Khụ khụ!');
+  if (state) { renderTags(); renderHud(); }
+}
 /** Người thua đậm nhất vừa bị phạt, hoặc vừa hết phạt. */
 function onPunish(id, kind, fresh) {
   if (id === state?.me) { mark = kind; renderHud(); }
@@ -1431,7 +1456,7 @@ sound.onVoices(paintSettings);
 paintSettings();
 document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => $(b.dataset.open).showModal(); });
 
-view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard, onPoke: poke, onInspect: () => { closeToss(); if (state) renderHud(); }, onHit, onPunish });
+view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard, onPoke: poke, onInspect: () => { closeToss(); if (state) renderHud(); }, onHit, onPunish, onGrand });
 await Promise.race([
   Promise.all([document.fonts.load('700 58px Phudu', 'AJQK0123456789'), document.fonts.ready]),
   new Promise((r) => setTimeout(r, 2500)),

@@ -259,6 +259,25 @@ const SOUNDS = {
   tease: () => [0, .3, .6, .9].forEach((at, i) => slide([[0, i % 2 ? 520 : 660], [.12, i % 2 ? 640 : 820], [.24, i % 2 ? 500 : 640]], { at, gain: .55, wobble: [15, 40], formant: [500, 2100] })),
   /** Đập bàn cái rầm, ly chén rung theo. */
   slam: () => { slide([[0, 170], [.08, 70], [.35, 45]], { gain: .27, type: 'sine' }); noise(.12, 320, 1.5); for (let i = 0; i < 5; i++) tone(some(2200, 3600), .08 + i * .055, .1, .035, 'sine'); },
+
+  // ---------- thần bài nhập (giai điệu tự đặt) ----------
+  /** Lúc nhập: gió hú, chuông ngân ba tiếng đi lên. */
+  spirit: () => {
+    slide([[0, 240], [.5, 760], [1.1, 330]], { gain: .05, type: 'sine', wobble: [6, 30] });
+    noise(1, 700, .35, 0, 1.5);
+    [[.15, 330], [.38, 494], [.61, 740]].forEach(([at, f]) => { tone(f, at, 1.1, .12, 'sine'); tone(f * 2.01, at, .7, .04, 'sine'); });
+  },
+  /** Lật được bài đẹp: chiêng rồi kèn dâng. */
+  grand: () => {
+    noise(1.1, 5200, .5, 0, .5);
+    for (const [f, g] of [[110, .3], [167, .14], [233, .09]]) tone(f, 0, 1.6, g, 'sine');
+    [[.05, 392], [.2, 392], [.35, 523], [.5, 659], [.75, 880]].forEach(([at, f], i) => slide([[0, f * .98], [i < 4 ? .14 : 1.1, f]], { at, gain: .11, cut: 3000 }));
+  },
+  /** Lật ra bài bèo: sặc sô-cô-la, ho sù sụ rồi xìu. */
+  choke: () => {
+    [0, .22, .4, .78, .96].forEach((at, i) => { noise(.11, 900 + i * 60, 1.8, at, 1.5); slide([[0, 260], [.1, 150]], { at, gain: .7, formant: [650, 1150, 2400] }); });
+    slide([[0, 420], [.7, 150]], { at: 1.2, gain: .3, wobble: [9, 22], formant: [500, 1000] });
+  },
 };
 export const NAMES = Object.keys(SOUNDS);
 
@@ -280,6 +299,22 @@ let calm = true; // đang ở sảnh
 export const setCalm = (v) => { calm = v; };
 let tune = null, tuneGain = null;
 const musicLevel = (v) => tuneGain?.gain.setTargetAtTime(v, ctx.currentTime, .15);
+let hushTimer;
+/** Nhạc hồi hộp dài `sec` giây: tiếng trầm ngân, tim đập dồn dần, dây rung dâng lên. Nhạc nền nhỏ lại trong lúc đó. */
+export function suspense(sec) {
+  if (!enabled || !ctx || ctx.state !== 'running' || sec < .5) return;
+  slide([[0, 55], [sec, 62]], { gain: .22, cut: 320 });
+  slide([[0, 82], [sec, 93]], { gain: .1, cut: 420, wobble: [5, 1.2] });
+  for (let t = .1, gap = .8; t < sec - .2; t += gap, gap = Math.max(.24, gap * .82)) { // càng gần lá cuối càng dồn
+    tone(62, t, .16, .5, 'sine'); tone(52, t + .13, .18, .34, 'sine');
+  }
+  const n = Math.floor((sec - .3) / .07); // dâng dần rồi nín bặt trước khi ngửa lá cuối
+  for (let i = 0; i < n; i++) { const k = i / n; tone(440 * 2 ** (k * 1.2), i * .07, .09, .012 + .04 * k * k, 'sawtooth'); }
+  if (!musicOn) return;
+  musicLevel(gainOf('music') * .12);
+  clearTimeout(hushTimer);
+  hushTimer = setTimeout(() => musicLevel(musicOn ? gainOf('music') : 0), 1000 * (sec + 2.2));
+}
 function startMusic() {
   tuneGain = ctx.createGain();
   tuneGain.gain.value = musicOn ? gainOf('music') : 0;

@@ -149,7 +149,8 @@ kbd { display: none; font: 700 11px/1 var(--body); }
 .win { color: var(--win); } .lose { color: var(--lose); }
 @keyframes pop { from { opacity: 0; transform: scale(.5); } }
 
-#labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+#labels { position: fixed; inset: 0; overflow: hidden; pointer-events: none; transition: opacity .25s; }
+.staging #labels { opacity: .15; } /* đang lật bài thần bài: thẻ tên nhường chỗ */
 .tag { position: absolute; left: 0; top: 0; width: max-content; max-width: 150px; text-align: center; font-size: 13px; line-height: 1.35; }
 .tag .in { translate: -50% -100%; padding: 4px 10px; border-radius: 10px; background: rgb(11 31 36 / .82); border: 1px solid var(--line); }
 .tag.banker .in { border-color: var(--gold); }

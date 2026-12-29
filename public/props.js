@@ -55,6 +55,13 @@ const BUILD = {
       leaf.rotation.set(Math.cos(i * 1.257) * 1.3, 0, -Math.sin(i * 1.257) * 1.3);
     }
   },
+  socola(g) { // thanh sô-cô-la bóc dở, của người được thần bài nhập
+    const cacao = mat(0x4a2413, { roughness: .35 }), foil = mat(0xf0c14a, { metalness: .75, roughness: .28 });
+    part(g, new THREE.BoxGeometry(.2, .44, .05), cacao, 0, .04, 0);
+    for (const x of [-.048, .048]) for (const y of [.09, .2]) part(g, new THREE.BoxGeometry(.082, .095, .07), cacao, x, y, 0);
+    part(g, new THREE.BoxGeometry(.225, .24, .085), foil, 0, -.09, 0);
+    part(g, new THREE.BoxGeometry(.232, .11, .092), mat(0xb3241c), 0, -.11, 0);
+  },
   trung(g) { part(g, new THREE.SphereGeometry(.17, 24, 18), mat(0xf4dcc0, { roughness: .45 })).scale.y = 1.32; },
   hoa(g) {
     part(g, new THREE.CylinderGeometry(.018, .018, .5, 8), mat(0x3f7d38), 0, -.22, 0);

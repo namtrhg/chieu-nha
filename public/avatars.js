@@ -51,7 +51,7 @@ const FLASHES = calm ? [[.15, 1.15]] : [[.1, .38], [.52, .8], [.94, 1.24]];
 const ghost = new THREE.MeshBasicMaterial({ color: 0x3f8cff, transparent: true, opacity: .2, depthWrite: false }); // da thịt lúc lòe xương
 const CARRY = new THREE.Euler(.75, -.75, 0); // tay phải lúc cầm đồ: đưa ra bên hông để nhìn từ sau lưng vẫn thấy
 /** Chỗ đặt món so với lòng bàn tay; không ghi thì món nằm trên tay. Món có cán thì nắm vào cán. */
-const GRIP = { dep: [0, .14, -.12], hoa: [0, .24, 0], chao: [0, .26, 0], bia: [-.18, .06, 0], ga: [0, .1, 0], caulong: [0, .22, 0], ca: [0, .16, 0], tien: [0, .16, 0], gach: [0, .18, 0], chich: [0, .04, -.03] };
+const GRIP = { dep: [0, .14, -.12], hoa: [0, .24, 0], chao: [0, .26, 0], bia: [-.18, .06, 0], ga: [0, .1, 0], caulong: [0, .22, 0], ca: [0, .16, 0], tien: [0, .16, 0], socola: [0, .16, 0], gach: [0, .18, 0], chich: [0, .04, -.03] };
 /** Đi qua các mốc [giây, giá trị], êm ở hai đầu mỗi đoạn. */
 function through(t, marks) {
   let i = 1;
@@ -304,11 +304,13 @@ export function makeAvatar(look) {
   const phase = look === 'thug' ? .6 : look * 1.7;
   let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9, crushAt = -9, kickAt = -9, knockAt = -9, zapAt = -9, zapFor = 0, shockAt = -9, act = null, actAt = 0, pace = 0, step = 0, leap = 0;
   let ragged = false, hatted = false, sooty = false, burnt = false;
+  let possessed = false, gala = null, blowTill = 0, gapeAt = 99999, chokeAt = 99999;
   /** Chọn nón hay tóc để hiện, rồi đặt vương miện và mây lên đúng đỉnh đầu. */
   function dress() {
-    own.visible = hatted && !ragged && !burnt; bare.visible = !hatted && !ragged && !burnt;
+    own.visible = hatted && !ragged && !burnt && !possessed; bare.visible = !hatted && !ragged && !burnt && !possessed;
+    if (gala) gala.hair.visible = possessed && !burnt && !ragged;
     frizz.visible = burnt && !ragged;
-    const h = ragged ? .72 : hatted ? { khan: .52, coi: .6 }[L.hat] ?? .78 : L.hat === 'bun' ? .78 : .52;
+    const h = ragged ? .72 : possessed ? .6 : hatted ? { khan: .52, coi: .6 }[L.hat] ?? .78 : L.hat === 'bun' ? .78 : .52;
     crown.position.y = h; cloud.position.y = h + .42;
   }
   dress();
@@ -360,6 +362,75 @@ export function makeAvatar(look) {
     g.traverse((o) => { o.userData.car = true; });
     return g;
   }
+  // thần bài nhập: áo khoác dài, tóc vuốt bóng, cái quạt "làm gió"; dựng khi nhập lần đầu
+  function buildGala() {
+    const plum = mat(0x3a1234, { roughness: .5, side: THREE.DoubleSide }), gilt = mat(0xf0b83c, { metalness: .8, roughness: .25 });
+    const ivory = mat(0xf7efdc, { roughness: .6 }), gloss = mat(0x0c0b10, { metalness: .35, roughness: .16 });
+    const coat = new THREE.Group(), hairdo = new THREE.Group(), fan = new THREE.Group();
+    // vạt ống hở đằng trước, loe xuống ghế
+    const skirt = mesh(new THREE.CylinderGeometry(.5, .66, 1.05, 32, 1, true, Math.PI + .42, Math.PI * 2 - .84), plum, 0, .42, 0);
+    skirt.scale.z = .9;
+    coat.add(skirt, mesh(new THREE.BoxGeometry(.24, .5, .04), ivory, 0, .66, -.39));
+    for (const s of [-1, 1]) {
+      const lapel = mesh(new THREE.BoxGeometry(.07, .62, .05), gilt, s * .17, .66, -.405);
+      lapel.rotation.z = -s * .2;
+      const collar = mesh(new THREE.ConeGeometry(.15, .4, 4), plum, s * .31, 1.1, -.12);
+      collar.rotation.set(-.15, .5 * s, -s * .55); collar.scale.z = .35;
+      coat.add(lapel, collar, mesh(new THREE.SphereGeometry(.19, 16, 12), plum, s * .44, .86, 0));
+    }
+    coat.add(mesh(new THREE.OctahedronGeometry(.07), gilt, .26, .72, -.42));
+    const tails = [-1, 1].map((s) => { // hai tà sau, gió thổi thì bay
+      const tail = new THREE.Group();
+      tail.position.set(s * .2, .42, .5);
+      tail.add(mesh(new THREE.BoxGeometry(.36, .86, .04), plum, 0, -.4, 0));
+      coat.add(tail);
+      return tail;
+    });
+    const cap = mesh(new THREE.SphereGeometry(.5, 32, 16, 0, Math.PI * 2, 0, Math.PI * .5), gloss, 0, .035, .04);
+    cap.rotation.x = .5; // vuốt ngược ra sau, hở trán
+    hairdo.add(cap);
+    for (let i = -2; i <= 2; i++) {
+      const ridge = mesh(new THREE.CapsuleGeometry(.055, .34, 4, 8), gloss, i * .13, .47 - Math.abs(i) * .035, .06);
+      ridge.rotation.x = Math.PI / 2 + .25;
+      hairdo.add(ridge);
+    }
+    const curl = mesh(new THREE.TorusGeometry(.075, .026, 8, 20, Math.PI * 1.5), gloss, .07, .33, -.39);
+    curl.rotation.x = -.4;
+    hairdo.add(curl);
+    // quạt cây đứng bên trái, thổi chéo vào người
+    const steel = mat(0x9fb4b8, { metalness: .6, roughness: .35 }), leaf = mat(0x6fbccf, { roughness: .4, side: THREE.DoubleSide });
+    const head0 = new THREE.Group(), rotor = new THREE.Group();
+    fan.add(mesh(new THREE.CylinderGeometry(.24, .28, .06, 24), steel, 0, -.78, 0), mesh(new THREE.CylinderGeometry(.035, .035, 1.5, 10), steel, 0, -.03, 0));
+    head0.position.y = .78;
+    head0.add(mesh(new THREE.TorusGeometry(.36, .022, 8, 36), steel), mesh(new THREE.SphereGeometry(.09, 14, 10), steel));
+    for (let i = 0; i < 3; i++) {
+      const blade = new THREE.Group();
+      blade.rotation.z = i * Math.PI * 2 / 3;
+      blade.add(mesh(new THREE.SphereGeometry(1, 14, 10), leaf, 0, .19, 0));
+      blade.children[0].scale.set(.11, .15, .015);
+      rotor.add(blade);
+    }
+    head0.add(rotor);
+    head0.rotation.y = -Math.PI / 2 + .5; // mặt trước quạt là -z, xoay về phía người
+    fan.add(head0);
+    fan.position.set(-1.15, 0, -.35);
+    fan.visible = false;
+    body.add(coat); head.add(hairdo); whole.add(fan);
+    return { coat, hair: hairdo, fan, rotor, tails };
+  }
+  // mắt lồi ra khỏi mặt: dành cho người xem bài đẹp
+  let popped = null;
+  function buildPop() {
+    const g = new THREE.Group(), white = mat(0xfffdf4, { roughness: .3 });
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Group();
+      eye.add(mesh(new THREE.SphereGeometry(.15, 20, 14), white), mesh(new THREE.SphereGeometry(.062, 12, 10), dark, 0, 0, -.13));
+      eye.position.x = s * .17;
+      g.add(eye);
+    }
+    head.add(g);
+    return g;
+  }
   const axis = new THREE.Vector3(1, 0, 0), waist = new THREE.Vector3(0, .9, 0);
   return {
     root,
@@ -377,6 +448,23 @@ export function makeAvatar(look) {
     setHat(on) { hatted = on; dress(); },
     /** Tóc dựng ngược, giữ tới khi được thả. */
     fry(on) { burnt = on; dress(); },
+    /** Được thần bài nhập (hay thoát xác): thay áo, vuốt tóc, cầm thanh sô-cô-la. */
+    possess(on) {
+      if (on === possessed) return;
+      xray(false);
+      possessed = on;
+      if (on) gala ??= buildGala();
+      if (gala) gala.coat.visible = on;
+      shirt.color.set(on ? 0x3a1234 : L.shirt);
+      if (!on) { blowTill = 0; chokeAt = 99999; if (gala) gala.fan.visible = false; }
+      dress();
+    },
+    /** Quạt chạy, tà áo bay trong chừng này giây. */
+    blow(sec) { if (possessed && !calm) blowTill = now + sec; },
+    /** Lác mắt: hai con ngươi bật khỏi mặt. */
+    gape() { popped ??= buildPop(); gapeAt = now; },
+    /** Sặc sô-cô-la: ho gập người ba cái. */
+    choke() { chokeAt = now; talkUntil = now + 1.8; },
     /** Ngậm điếu thuốc. */
     smoke(on) { cig.visible = on; },
     mouth(out) { return tip.getWorldPosition(out); },
@@ -474,7 +562,8 @@ export function makeAvatar(look) {
       const e = t - actAt;
       if (act && e > 3) act = null;
       const on = act ? Math.min(1, e * 5, (3 - e) * 5) : 0; // vào và ra êm
-      tongue.visible = act === 'leu'; tears.visible = act === 'khoc';
+      const k = t - chokeAt, choking = k >= 0 && k < 1.8;
+      tongue.visible = act === 'leu' || choking; tears.visible = act === 'khoc';
       let L0 = 0, R0 = 0, wide = 0, nod = 0, tilt = 0;
       if (act === 'mua') {
         L0 = 1.3 + Math.sin(e * 9) * .8; R0 = 1.3 - Math.sin(e * 9) * .8;
@@ -501,7 +590,7 @@ export function makeAvatar(look) {
       arms[0].rotation.set(L0 * on + swing + leap * 1.3, 0, wide * on + (leap + boot * 2) * .35); // thêm z âm: chụm tay vào, dương: dang ra
       const g = t - zapAt, z = t - shockAt, jolt = z < SHOCK ? Math.min(1, z * 14) * (calm ? .2 : 1) : 0;
       const drawn = g < zapFor + .3 ? through(g, [[0, 0], [DRAW, 1], [zapFor, 1], [zapFor + .3, 0]]) : 0; // hai tay chĩa súng
-      take(jolt ? null : g < zapFor + .1 ? 'chich' : w < RELEASE ? thrown : w < .6 || !standing ? null : held);
+      take(jolt ? null : g < zapFor + .1 ? 'chich' : w < RELEASE ? thrown : w < .6 ? null : possessed ? 'socola' : !standing ? null : held);
       grip.scale.setScalar(1.35 * Math.min(1, .3 + (t - tookAt) * 5));
       carry += ((standing && held ? 1 : 0) * (1 - on) - carry) * .2;
       let reach = CARRY.x * carry, out = CARRY.y * carry;
@@ -521,6 +610,18 @@ export function makeAvatar(look) {
       // bị giật: tay chân dang cứng, cả người rung bần bật
       body.position.x = Math.sin(t * 95) * .045 * jolt; body.position.z = Math.cos(t * 83) * .03 * jolt;
       own.position.y = 0;
+      if (possessed) {
+        const windy = t < blowTill, bite = !throwing && !drawn && !on && !choking ? through((t + phase) % 4.6, [[0, 0], [.35, 1], [1, 1], [1.35, 0]]) : 0;
+        if (!throwing && !drawn && !on) arms[1].rotation.set(arms[1].rotation.x + .25 + bite * 1.1, arms[1].rotation.y * (1 - bite), arms[1].rotation.z + bite * .36);
+        gala.fan.visible = windy && !solid;
+        if (windy) gala.rotor.rotation.z = t * 26;
+        gala.tails.forEach((tail, i) => { tail.rotation.x = windy ? -1.1 + Math.sin(t * 17 + i * 2) * .3 : -.08; });
+        if (choking) { // gập người ho, tay đấm ngực
+          const cough = Math.abs(Math.sin(k * Math.PI * 2.2)) * Math.min(1, (1.8 - k) * 3);
+          body.rotation.x -= cough * .45; body.position.y += cough * .12;
+          arms[0].rotation.set(1.25 + cough * .2, 0, -.5);
+        }
+      }
       if (jolt) {
         body.position.y += (.1 + Math.abs(Math.sin(t * 41)) * .07) * jolt;
         body.rotation.x += .16 * jolt; body.rotation.z += Math.sin(t * 71) * .07 * jolt;
@@ -551,6 +652,17 @@ export function makeAvatar(look) {
       head.rotation.x = m < 0 ? -.4 : Math.sin(t * .9 + phase) * .05;
       head.rotation.x += nod * on; head.rotation.z = tilt * on;
       head.rotation.y = Math.sin(t * .45 + phase) * .2;
+      if (choking) head.rotation.z += Math.sin(k * 38) * .14;
+      if (popped) {
+        const q = t - gapeAt;
+        popped.visible = q >= 0 && q < 2.4 && plain.visible;
+        if (popped.visible) popped.children.forEach((eye, i) => { // bật ra như lò xo rồi rụt vào
+          const out = through(q, [[0, 0], [.16, 1.45], [.3, .85], [.45, 1.1], [1.9, 1], [2.4, 0]]);
+          eye.position.set((i ? 1 : -1) * (.17 + out * .03), .04, -.4 - out * .32 - Math.sin(t * 23 + i) * .012);
+          eye.scale.setScalar(.35 + out * .75);
+        });
+        if (q >= 0 && q < 2.4) smile.scale.y = 3.4;
+      }
       if (jolt) { head.rotation.x += .22 * jolt; head.rotation.z += Math.sin(t * 88) * .17 * jolt; }
       torso.scale.y = 1 + Math.sin(t * 1.8 + phase) * .015;
       const blink = jolt ? 2 : (t + phase) % 4.2 < .12 ? .1 : 1.3;

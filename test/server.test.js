@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createGame } from '../server.js';
 import { Room, DEFAULT_TIMES } from '../room.js';
-import { BRIBE, THUG, HEAT, PANDA, TABLE_FAR, WALK_FAR, WALK_NEAR, facesAt, kindly, pandaResult, throwsAt, penClamp, penPoint, toPen } from '../shared/fun.js';
+import { BRIBE, THUG, HEAT, PANDA, TABLE_FAR, WALK_FAR, WALK_NEAR, facesAt, grandHand, kindly, pandaResult, throwsAt, penClamp, penPoint, toPen } from '../shared/fun.js';
 import { isFull } from '../shared/rules.js';
 import { payout } from '../shared/baucua.js';
 import { TienLen, tlSort } from '../shared/tienlen.js';
@@ -1455,4 +1455,35 @@ test('SEO: phục vụ robots, sitemap, ảnh xem trước; link mời không b�
   assert.ok(!/rel="canonical"|og:url/.test(html), 'thẻ trong HTML sẽ kéo link mời về trang chủ');
   for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card']) assert.ok(html.includes(tag), tag);
   assert.equal(JSON.parse(html.split('application/ld+json">')[1].split('</script>')[0]).name, 'Chiếu Nhà');
+});
+
+test('thần bài nhập: chỉ 3 cây và xì dách, không lộ bài, ván mới thì hết', () => {
+  const table = (game, spirit) => {
+    const room = new Room('TEST', { game, times: { ...DEFAULT_TIMES, spirit }, onEmpty() {} });
+    const ws = () => ({ readyState: 0, close() {} });
+    const me = room.add({ name: 'An', ws: ws() });
+    const you = room.add({ name: 'Bình', ws: ws() });
+    room.newRound();
+    for (const p of room.active) if (p.id !== room.bankerId) p.bet = 10000;
+    room.deal();
+    return { room, me, you };
+  };
+  for (const game of ['bacay', 'xidach']) {
+    const { room, me, you } = table(game, 1);
+    const view = room.viewFor(me);
+    assert.ok([me.id, you.id].includes(view.spirit), game);
+    assert.equal(room.viewFor(you).spirit, view.spirit, 'cả bàn thấy cùng một người');
+    const other = view.players.find((p) => p.id === you.id).hands[0];
+    if (!other.shown) assert.equal(other.cards, null);
+    room.toWaiting();
+    assert.equal(room.viewFor(me).spirit, null);
+    room.destroy();
+  }
+  for (const [game, spirit] of [['tienlen', 1], ['bacay', 0]]) {
+    const { room, me } = table(game, spirit);
+    assert.equal(room.viewFor(me).spirit, null, game);
+    room.destroy();
+  }
+  assert.deepEqual([[0, 1, 3], [2, 3, 1], [0, 13, 26]].map((c) => grandHand('bacay', c)), [false, true, true]);
+  assert.deepEqual([[0, 12], [9, 8], [9, 6]].map((c) => grandHand('xidach', c)), [true, true, false]);
 });

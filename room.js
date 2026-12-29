@@ -30,6 +30,7 @@ export const DEFAULT_TIMES = {
   jump: 400,   // hai lần nhảy cách nhau ít nhất chừng này
   kick: 900,   // hai cú đá của một người cách nhau ít nhất chừng này
   zap: 2500,   // súng điện sạc lại chừng này
+  spirit: .15, // 3 cây, xì dách: tỉ lệ ván có người được "thần bài nhập" (chỉ để diễn lúc lật bài)
   emote: 2500, // mỗi người làm động tác cách nhau ít nhất chừng này
   face: 1500,  // bị ném tới tấp: giữ một mặt gấu trúc ít nhất chừng này cho kịp đọc
 };
@@ -235,7 +236,7 @@ export class Room {
     this.setPhase('waiting');
     this.game = this.nextGame;
     this.stake = this.nextStake;
-    this.tl = this.dice = this.cty = null;
+    this.tl = this.dice = this.cty = this.spirit = null;
     this.ctyNews = [];
     if (!this.rules.role) this.bankerId = null;
     this.players = this.players.filter((p) => !p.left);
@@ -372,6 +373,9 @@ export class Room {
       }));
     }
     if (this.game === 'tienlen') return this.dealTienLen();
+    // Chọn sau khi chia xong và không nhìn bài: ai được nhập cũng không đổi được bài hay tỉ lệ thắng
+    const lucky = this.active;
+    this.spirit = Math.random() < this.times.spirit ? lucky[Math.floor(Math.random() * lucky.length)].id : null;
 
     if (this.game === 'bacay') {
       this.setPhase('peek', () => this.finish());
@@ -1050,6 +1054,7 @@ export class Room {
       stake: this.stake, nextStake: this.nextStake, spice: this.spice,
       tl: this.tl && this.viewTienLen(), dice: this.dice, mugs: this.mugs,
       cty: this.cty && { ...this.cty.view(), news: this.ctyNews },
+      spirit: this.spirit ?? null,
       bankerId: this.bankerId, nextBankerId: this.phase === 'result' && this.rules.role ? this.nextBankerId : null,
       hostId: this.host?.id, me: me.id,
       players: this.players.map((p) => ({

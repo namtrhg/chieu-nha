@@ -24,6 +24,13 @@ export const quickAt = (spice) => QUICK.filter((q) => (q.spice ?? 0) <= spice);
 /** Tiếng kèm một câu. Gõ tay câu ngoài mức đùa của bàn thì chỉ là chữ, không kêu. */
 export const chatSound = (text, spice = SPICE_START) => quickAt(spice).find((q) => q.text === text)?.fx;
 
+/** Tay bài đủ đẹp để "thần bài" nở mày: 3 cây từ 8 điểm hoặc sáp; xì dách từ 19 điểm, ngũ linh, xì dách, xì bàng. */
+export function grandHand(game, cards) {
+  const h = GAMES[game].evaluate(cards);
+  if (game === 'bacay') return h.sap || h.points >= 8;
+  return !h.bust && (h.special || h.kind === 2 || h.points >= 19);
+}
+
 /** Vừa nặn xong một tay bài (3 cây, xì dách). */
 export function handSound(game, cards) {
   const h = GAMES[game].evaluate(cards);
