@@ -4,10 +4,12 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createGame } from '../server.js';
 import { Room, DEFAULT_TIMES } from '../room.js';
-import { PANDA, WALK_FAR, TABLE_FAR, WALK_NEAR, pandaResult } from '../shared/fun.js';
+import { HEAT, PANDA, TABLE_FAR, WALK_FAR, WALK_NEAR, facesAt, kindly, pandaResult, throwsAt } from '../shared/fun.js';
+import { isFull } from '../shared/rules.js';
+import { payout } from '../shared/baucua.js';
 import { TienLen, tlSort } from '../shared/tienlen.js';
 
-const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, bye: 60, keep: 400, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10], botFun: [5, 20], toss: 120, gang: 1000, gangRest: 60000, emote: 120, jump: 200, kick: 150, zap: 150, face: 400, undo: 60, rebet: 200, check: 50 };
+const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, shake: 400, door: 100, deal: 10, result: 150, grace: 150, bye: 60, keep: 400, botBet: [5, 20], botShow: [10, 40], gossip: 5, botAct: [3, 10], botFun: [5, 20], toss: 120, gang: 1000, gangRest: 60000, emote: 120, jump: 200, kick: 150, zap: 150, face: 400, undo: 60, rebet: 200, check: 50, jail: 300 };
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const isFace = ([id, pic, text] = [], who, mood) => assert.ok(id === who && PANDA[mood].some((f) => f[0] === pic && f[1] === text), `cần ${mood}, có ${text}`);
 
@@ -226,6 +228,82 @@ test('xì dách: cái quắc hay đủ 5 lá vẫn mở từng người, không 
   assert.equal(nam.room.phase, 'result');
 });
 
+// bàn xì dách đang rút: ngồi theo thứ tự [cái, người rút, người xem], ghi lại mọi tin từng người nhận
+function drawTable(t, cards, deck, more = {}) {
+  const room = new Room('TEST', { game: 'xidach', times: DEFAULT_TIMES, onEmpty() {}, ...more });
+  t.after(() => room.destroy());
+  const logs = [[], [], []];
+  const [cai, rut, xem] = ['cai', 'rut', 'xem'].map((id, i) => room.add({
+    id, token: id, name: id, bot: more.bot === id, ws: more.bot === id ? null : { readyState: 1, close() {}, send: (m) => logs[i].push({ ...JSON.parse(m), left: 0 }) },
+  }));
+  const tay = (c) => ({ cards: [...c], done: false, shown: false, checked: false, against: null, delta: 0 });
+  room.bankerId = cai.id;
+  for (const p of [cai, rut, xem]) Object.assign(p, { inRound: true, bet: p === cai ? 0 : 10000, hands: [tay(p === rut ? cards : [9, 6])] });
+  room.deck = [...deck];
+  room.phase = 'play';
+  logs.forEach((l) => l.splice(0));
+  return { room, cai, rut, xem, logs, hand: rut.hands[0] };
+}
+
+test('xì dách: vừa quắc, đúng 21 hay rút an toàn thì máy người khác nhận y hệt nhau', (t) => {
+  // cùng cầm 12, cùng rút một lá rồi úp: 22, 21, 17
+  const [quac, du, an] = [[9 + 13], [8 + 13], [4 + 13]].map((deck) => {
+    const x = drawTable(t, [9, 1], deck);
+    x.room.hit(x.rut);
+    x.after = structuredClone(x.logs);
+    assert.deepEqual([x.hand.cards.length, x.hand.done], [3, false], 'phải để chủ bài tự úp');
+    x.room.stand(x.rut);
+    assert.equal(x.hand.done, true);
+    return x;
+  });
+  assert.deepEqual([quac, du, an].map((x) => x.room.eval(x.hand).label), ['Quắc 22', '21 điểm', '17 điểm']);
+  for (const x of [quac, du]) for (const i of [0, 2]) {
+    assert.ok(x.after[i].length);
+    assert.deepEqual(x.after[i], an.after[i], 'ngay sau khi rút');
+    assert.deepEqual(x.logs[i], an.logs[i], 'sau khi úp');
+  }
+  assert.notDeepEqual(quac.after[1], an.after[1]); // chính chủ thì phải biết
+  assert.ok(!JSON.stringify([quac.logs[0], quac.logs[2]]).includes('Quắc'));
+});
+
+test('xì dách: hết được rút thì bấm rút không ăn thua, bấm úp hay hết giờ mới xong', (t) => {
+  const quac = drawTable(t, [9, 1], [3, 9 + 13]);
+  quac.room.hit(quac.rut);
+  const n = quac.logs[2].length;
+  quac.room.hit(quac.rut); // đã quắc: không thêm lá, cũng không báo gì cho ai
+  assert.deepEqual([quac.hand.cards.length, quac.logs[2].length], [3, n]);
+  quac.room.endPlay();     // hết giờ
+  assert.deepEqual([quac.hand.cards.length, quac.hand.done, quac.room.phase], [3, true, 'dealer']);
+
+  const nam = drawTable(t, [0, 13, 1, 14], [7, 26]); // át át 2 2 rồi át: 5 lá mới 7 điểm
+  nam.room.stand(nam.rut);
+  assert.equal(nam.hand.done, false, 'chưa đủ tuổi mà còn rút được thì chưa cho úp');
+  nam.room.hit(nam.rut);
+  nam.room.hit(nam.rut);
+  assert.deepEqual([nam.hand.cards.length, nam.hand.done], [5, false]);
+  nam.room.stand(nam.rut);
+  assert.equal(nam.hand.done, true);
+
+  const du = drawTable(t, [9, 8], [5, 1 + 13]); // 19, liều rút trúng 2 thành 21, tham rút nữa thì quắc
+  du.room.hit(du.rut);
+  assert.equal(du.hand.done, false);
+  du.room.hit(du.rut);
+  assert.equal(du.room.eval(du.hand).label, 'Quắc 27');
+
+  const quen = drawTable(t, [9, 1], [4, 3]); // 12, quên luôn: máy rút giùm tới khi đủ 16 rồi úp
+  quen.room.endPlay();
+  assert.deepEqual([quen.room.eval(quen.hand).label, quen.hand.done], ['16 điểm', true]);
+});
+
+test('xì dách: máy quắc cũng úp chậm một nhịp như lúc rút an toàn', async (t) => {
+  for (const deck of [[9 + 13], [4 + 13]]) {
+    const x = drawTable(t, [9, 1], deck, { bot: 'rut', times: { ...DEFAULT_TIMES, botAct: [5, 10] } });
+    x.room.botPlay(x.rut);
+    for (let i = 0; i < 200 && !x.hand.done; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(x.logs[2].map((m) => m.players[1].hands[0]).map((h) => [h.count, h.done]), [[3, false], [3, true]]);
+  }
+});
+
 test('xì dách: máy làm cái cũng mở bài từng người một', async (t) => {
   const { room, con } = dealerTable(t, { bot: true, boss: [9, 9 + 13], others: [[[9 + 26, 7], [6, 8]], [[9 + 39, 8]], [[7 + 13, 8 + 13]]], deck: [], times: { ...times, dealer: 5000, result: 5000 } });
   const seen = [], old = room.broadcast;
@@ -292,7 +370,10 @@ test('xì dách: 12 người đặt đủ 3 cửa vẫn đủ bài, chỉ số c
     if (room.phase === 'result') continue; // cái có xì dách
     assert.ok(con.every((p) => p.hands.length === 3));
     for (const bad of ['length', -1, 9, {}]) { room.hit(con[0], bad); room.stand(con[0], bad); }
-    con.forEach((p) => { for (const k of [0, 1, 2]) while (room.phase === 'play' && !p.hands[k].done) room.hit(p, k); });
+    con.forEach((p) => p.hands.forEach((h, k) => {
+      while (!h.done && !isFull(h.cards)) room.hit(p, k); // rút tới khi hết được rút
+      room.stand(p, k);
+    }));
     if (room.phase === 'dealer') room.autoDealer();
     assert.equal(room.phase, 'result');
     assert.ok(room.players.every((p) => p.hands.every((h) => h.cards.every(Number.isInteger))));
@@ -520,9 +601,9 @@ test('ném hội đồng: ba người khác nhau mới tính, xong thì nghỉ',
   b.send({ t: 'throw', id: to, item: 'dep' }); // vẫn chỉ là hai người
   await a.until((x) => thrown(x).length === 3);
   assert.equal(gangs(a).length, 0);
-  d.send({ t: 'throw', id: to, item: 'cut' });
+  d.send({ t: 'throw', id: to, item: 'mamtom' });
   await a.until((x) => gangs(x).length === 1);
-  assert.deepEqual(gangs(a)[0], { t: 'gang', to, item: 'cut' });
+  assert.deepEqual(gangs(a)[0], { t: 'gang', to, item: 'mamtom' });
   await pause();
   for (const x of rest) x.send({ t: 'throw', id: to, item: 'dep' });
   await a.until((x) => thrown(x).length === 7);
@@ -595,7 +676,7 @@ test('món cầm trên tay: người khác thấy, người vào sau cũng thấ
   assert.equal(c.state.players.find((p) => p.id === id).hold, 'chao');
 });
 
-test('đi dạo: chỉ người không vào ván, cả bàn thấy, ván mới thì về ghế, không lộ bài', async (t) => {
+test('đi dạo: chỉ người không vào ván, cả bàn thấy, ván mới vẫn đi tiếp, không lộ bài', async (t) => {
   const { g, url } = await setup(t);
   const a = await client(url, { t: 'join', mode: 'create', name: 'A' });
   await a.until((c) => c.code);
@@ -612,15 +693,21 @@ test('đi dạo: chỉ người không vào ván, cả bàn thấy, ván mới t
   g.rooms.get(a.code).bankerId = a.state.me;
   a.send({ t: 'start' });
   await c.until((x) => x.state.phase === 'betting');
-  assert.equal(at(c), null); // vào ván là về ghế
+  assert.deepEqual([at(c), c.state.players.find((p) => p.id === id).inRound], [[.25, 6], false]); // ván mới không kéo người đi dạo về
+  c.send({ t: 'walk', at: null });
+  await a.until((x) => walks(x).length === 2);
+  b.send({ t: 'skip' }); // không ai đặt thì về chờ, bắt đầu lại
+  await a.until((x) => x.state.phase === 'waiting' || x.state.round > 1);
+  a.send({ t: 'start' });
+  await c.until((x) => x.state.phase === 'betting' && x.state.players.find((p) => p.id === id).inRound); // về ghế rồi thì có phần
   c.send({ t: 'walk', at: .5, r: 7 }); // đang trong ván thì không được đi
   c.send({ t: 'jump' });
   c.send({ t: 'skip' });
   b.send({ t: 'bet', amount: 10000 });
   await c.until((x) => x.state.phase === 'peek');
   for (const [v, r] of [['0.3', 6], [null, 6], [.4, null], [.4, 'xa'], [.4], [1.75, 0], [-.1, 1e9], [.9, 1e6]]) c.send({ t: 'walk', at: v, r });
-  await a.until((x) => walks(x).length === 3);
-  assert.deepEqual(walks(a).slice(1), [[id, [.75, WALK_NEAR]], [id, [.9, WALK_FAR]]]); // ngoài phòng hay trên bàn thì kéo về, gửi trùng thì thôi
+  await a.until((x) => walks(x).length === 4);
+  assert.deepEqual(walks(a).slice(2), [[id, [.75, WALK_NEAR]], [id, [.9, WALK_FAR]]]); // ngoài phòng hay trên bàn thì kéo về, gửi trùng thì thôi
   assert.deepEqual([walks(c), jumps(c), jumps(a)], [[], 0, 1]);
   assert.deepEqual(g.rooms.get(a.code).viewFor(g.rooms.get(a.code).players[0]).players.find((p) => p.id === id).walk, [.9, WALK_FAR]); // người vào sau cũng thấy
   assert.ok(c.state.players.every((p) => p.hands.every((h) => h.shown || h.cards === null)));
@@ -728,9 +815,9 @@ test('mặt gấu trúc: máy chủ chọn ảnh và câu, cả bàn nhận y h�
   isFace(faces(b)[0], B, 'vao'); isFace(faces(b)[1], C, 'vao');
 
   await step(() => a.send({ t: 'throw', id: B, item: 'dep' }), B, 'dau');
-  c.send({ t: 'throw', id: B, item: 'cut' }); // dồn dập: đồ vẫn bay, mặt cũ để yên cho kịp đọc
-  await b.until((x) => x.log.some((m) => m.item === 'cut'));
-  assert.equal(b.log.find((m) => m.item === 'cut').panda, undefined);
+  c.send({ t: 'throw', id: B, item: 'mamtom' }); // dồn dập: đồ vẫn bay, mặt cũ để yên cho kịp đọc
+  await b.until((x) => x.log.some((m) => m.item === 'mamtom'));
+  assert.equal(b.log.find((m) => m.item === 'mamtom').panda, undefined);
   await step(() => b.send({ t: 'throw', id: A, item: 'hoa' }), A, 'yeu');
   await rest();
   a.send({ t: 'walk', at: 0, r: 6 });
@@ -849,4 +936,316 @@ test('tin sai kiểu không làm sập máy chủ, trang dò được đường 
   for (const m of [{ t: 'setGame', game: bad }, { t: 'chat', text: bad }, { t: 'throw', id: bad, item: bad }, { t: 'emote', kind: bad }, { t: 'mask', kind: bad }, { t: 'mask' }, { t: 'hat', on: bad }, { t: 'hold', item: bad }, { t: 'walk', at: bad, r: bad }, { t: 'walk', at: .1, r: bad }, { t: 'walk' }, { t: 'jump', id: bad }, { t: 'setStake', amount: bad }]) a.send(m);
   a.send({ t: 'chat', text: 'còn sống' });
   await a.until((c) => c.log.some((m) => m.t === 'chat' && m.text === 'còn sống'));
+});
+
+test('tên trò lạ lúc vào bàn không làm sập máy chủ', async (t) => {
+  const { g, url, port } = await setup(t);
+  const odd = [['xidach\u200b', 'xidach'], ['tien\u0000len', 'tienlen'], [' bacay\n', 'bacay'], ...['BACAY', 'poker', 'constructor', '__proto__', 'toString', '', 7, null, true, [], ['xidach'], {}, { toString: 1 }].map((x) => [x, 'bacay'])];
+  for (const [game, want] of odd) for (const mode of ['create', 'quick']) {
+    const c = await client(url, { t: 'join', mode, open: true, name: 'An', game });
+    await c.until((x) => x.state);
+    assert.deepEqual([c.state.game, c.state.nextGame], [want, want], JSON.stringify(game));
+    const res = await fetch(`http://localhost:${port}/rooms`);
+    assert.equal(res.status, 200);
+    assert.deepEqual((await res.json()).map((r) => r.game), [want]);
+    // chơi luôn một ván: tên lạ mà lọt vào bàn thì chết ở đây
+    if (mode === 'create') {
+      c.send({ t: 'addBot' }); c.send({ t: 'start' });
+      await c.until((x) => x.state.phase === 'betting');
+    }
+    c.send({ t: 'leave' });
+    for (let i = 0; i < 100 && g.rooms.size; i++) await new Promise((r) => setTimeout(r, 10));
+    c.ws.terminate();
+  }
+  assert.equal((await fetch(`http://localhost:${port}/healthz`)).status, 200);
+});
+
+test('bàn nào hỏng thì chỉ bàn đó đóng, bàn khác chơi tiếp', async (t) => {
+  const { g, url, port } = await setup(t);
+  const logged = t.mock.method(console, 'error', () => {}).mock; // hỏng cố ý, khỏi in ra
+  const open = async (name) => {
+    const c = await client(url, { t: 'join', mode: 'create', open: true, name });
+    c.send({ t: 'addBot' });
+    await c.until((x) => x.state?.players.length === 2);
+    return c;
+  };
+  const broken = () => { throw new Error('hỏng'); };
+  const closed = (c) => c.until((x) => x.log.some((m) => m.t === 'error' && m.gone) && !g.rooms.has(x.code));
+  const good = await open('Lành');
+  good.send({ t: 'start' });
+
+  // hỏng trong hẹn giờ của ván
+  const a = await open('An');
+  Object.assign(g.rooms.get(a.code), { deal: broken });
+  a.send({ t: 'start' });
+  await closed(a);
+
+  // hỏng lúc có người rớt mạng: người còn lại được báo
+  const b = await open('Bình');
+  const b2 = await client(url, { t: 'join', mode: 'code', code: b.code, name: 'Chi' });
+  await b2.until((c) => c.state?.players.length === 3);
+  Object.assign(g.rooms.get(b.code), { checkProgress: broken });
+  b2.ws.terminate();
+  await closed(b);
+
+  // hỏng lúc sảnh hỏi danh sách: các bàn khác vẫn hiện
+  const c = await open('Dung');
+  g.rooms.get(c.code).nextGame = 'lạ';
+  const res = await fetch(`http://localhost:${port}/rooms`);
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).map((r) => r.host), ['Lành']);
+  await closed(c);
+
+  assert.equal(logged.callCount(), 3);
+  assert.ok(logged.calls.every((x) => /^Bàn [A-Z0-9]{4} gặp lỗi/.test(x.arguments[0])), 'nhật ký phải ghi rõ bàn nào');
+  const r = good.state.round;
+  await good.until((x) => x.state.round > r || x.state.phase === 'result' || x.state.phase === 'waiting');
+  assert.ok(g.rooms.has(good.code));
+  good.send({ t: 'chat', text: 'vẫn chơi' });
+  await good.until((x) => x.log.some((m) => m.t === 'chat' && m.text === 'vẫn chơi'));
+});
+
+test('mức đùa: chủ bàn bật Mặn thì mới ném được món bậy, hạ xuống là hết', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.state);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await b.until((c) => c.state?.players.length === 2);
+  const to = a.state.me, flew = () => a.log.filter((m) => m.t === 'throw').map((m) => m.item);
+  // món bị chặn không tính vào giờ nghỉ, nên cái dép gửi ngay sau đó vẫn bay
+  const tries = async (item, ok) => {
+    const n = flew().length;
+    b.send({ t: 'throw', id: to, item }); b.send({ t: 'throw', id: to, item: 'dep' });
+    await a.until(() => flew().length > n);
+    assert.equal(flew()[n], ok ? item : 'dep', item);
+    await new Promise((r) => setTimeout(r, times.toss + 40));
+  };
+  const spice = async (level) => { a.send({ t: 'setSpice', level }); await b.until((c) => c.state.spice === level); };
+
+  assert.equal(a.state.spice, 1);
+  await tries('cut', false);
+  await tries('saurieng', true);
+  b.send({ t: 'setSpice', level: 2 }); // không phải chủ bàn
+  for (const level of [-1, 3, 1.5, '2', null, {}, [2]]) a.send({ t: 'setSpice', level });
+  await tries('cut', false);
+  assert.equal(a.state.spice, 1);
+  await spice(2);
+  await tries('cut', true);
+  await spice(0);
+  await tries('saurieng', false);
+  assert.equal(b.log.filter((m) => m.t === 'notice' && /Mức đùa/.test(m.text)).length, 2);
+});
+
+test('mức đùa: món cầm trên tay cũng theo mức, hạ mức thì món vượt mức rời tay', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.state);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await a.until((c) => c.state.players.length === 2 && b.state);
+  const seen = () => a.log.filter((m) => m.t === 'hold').map((m) => m.item), held = () => a.state.players.find((p) => p.id === b.state.me).hold;
+  const spice = async (level) => { a.send({ t: 'setSpice', level }); await a.until((c) => c.state.spice === level); };
+
+  for (const item of ['cut', 'chao']) b.send({ t: 'hold', item });
+  await a.until(() => seen().length);
+  assert.deepEqual(seen(), ['chao']);
+  await spice(2);
+  assert.equal(held(), 'chao');
+  b.send({ t: 'hold', item: 'cut' });
+  await a.until(() => seen().length === 2);
+  await spice(1);
+  assert.equal(held(), null);
+});
+
+test('mức đùa: máy trả đũa và mặt gấu trúc không vượt mức của bàn', (t) => {
+  const room = new Room('TEST', { times: DEFAULT_TIMES, onEmpty() {} });
+  t.after(() => room.destroy());
+  for (const level of [2, 0, 1]) {
+    room.setSpice(level);
+    const back = new Set(Array.from({ length: 600 }, () => room.revenge()));
+    assert.deepEqual([...back].sort(), throwsAt(level).filter((k) => !kindly(k)).sort());
+    for (const mood of Object.keys(PANDA)) {
+      const allowed = facesAt(mood, level).map((f) => f.slice(0, 2).join('|')).sort();
+      const seen = Array.from({ length: allowed.length }, () => room.face(mood));
+      assert.ok(seen.every((f) => f.length === 2));
+      assert.deepEqual(seen.map((f) => f.join('|')).sort(), allowed, `${mood} ở mức ${level}: xoay hết một vòng mới lặp`);
+    }
+  }
+});
+
+test('bầu cua: đặt nhiều cửa, cái mở bát, tiền khớp luật, chuyền cái', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', game: 'baucua', name: 'An' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  const c = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Chi' });
+  await a.until((x) => x.state?.players.length === 3);
+  a.send({ t: 'start' });
+  for (const x of [a, b, c]) await x.until((y) => y.state.phase === 'betting');
+  const all = [a, b, c], boss = all.find((x) => x.state.me === a.state.bankerId), kids = all.filter((x) => x !== boss);
+  boss.send({ t: 'bet', bets: [10000, 0, 0, 0, 0, 0] }); // cái không được đặt
+  kids[0].send({ t: 'bet', amount: 50000 });             // cược kiểu trò khác thì bỏ qua
+  kids[0].send({ t: 'bet', bets: [5000, 5000, 0, 0, 0, 0] });
+  kids[0].send({ t: 'bet', bets: [10000, 20000, 0, 0, 0, 50000] });
+  kids[1].send({ t: 'bet', bets: [0, 0, 0, 0, 100000, 0] });
+  await a.until((x) => x.state.phase === 'shake');
+  assert.equal(a.state.dice, null); // chưa mở bát thì không ai có kết quả
+  assert.equal(a.state.players.find((p) => p.id === boss.state.me).bet, 0);
+  assert.equal(a.state.players.find((p) => p.id === kids[0].state.me).bet, 80000);
+  const at = Date.now();
+  kids[0].send({ t: 'open' }); // không phải cái thì không mở được
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(a.state.phase, 'shake');
+  boss.send({ t: 'open' });
+  await a.until((x) => x.state.phase === 'result');
+  assert.ok(Date.now() - at < times.shake, 'cái bấm là mở, không chờ hết giờ');
+  const s = a.state;
+  assert.equal(s.dice.length, 3);
+  for (const p of s.players) if (p.id !== s.bankerId) { assert.equal(p.delta, payout(p.bets, s.dice)); assert.ok(p.hands[0].label); }
+  assert.equal(sum(s.players.map((p) => p.delta)), 0);
+  assert.notEqual(s.nextBankerId, s.bankerId);
+  await a.until((x) => x.state.phase === 'betting' && x.state.round === s.round + 1);
+  assert.equal(a.state.bankerId, s.nextBankerId);
+  assert.equal(a.state.dice, null);
+  assert.ok(a.state.players.every((p) => p.bets === null));
+});
+
+test('bầu cua: cái không mở hoặc rời bàn thì bát vẫn mở', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', game: 'baucua', name: 'An' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await b.until((c) => c.state?.players.length === 2);
+  a.send({ t: 'start' });
+  const bet = async () => {
+    for (const x of [a, b]) await x.until((y) => y.state.phase === 'betting');
+    const [boss, kid] = a.state.me === a.state.bankerId ? [a, b] : [b, a];
+    kid.send({ t: 'bet', bets: [0, 10000, 0, 0, 0, 0] });
+    await kid.until((x) => x.state.phase === 'shake');
+    return [boss, kid];
+  };
+  const [, kid] = await bet();
+  await kid.until((x) => x.state.phase === 'result'); // hết giờ
+  const [boss2, kid2] = await bet();
+  boss2.send({ t: 'leave' });
+  await kid2.until((x) => x.state.phase === 'result');
+  assert.equal(sum(kid2.state.players.map((p) => p.delta)), 0);
+});
+
+test('đi dạo: chưa đủ hai người ngồi ghế thì ván mới chưa bắt đầu', async (t) => {
+  const { g, url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'A' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'B' });
+  await a.until((x) => x.state.players.length === 2);
+  b.send({ t: 'walk', at: .5, r: 6 });
+  await a.until((x) => x.log.some((m) => m.t === 'walk'));
+  a.send({ t: 'start' });
+  a.send({ t: 'chat', text: 'xong' });
+  await a.until((x) => x.log.some((m) => m.t === 'chat'));
+  const room = g.rooms.get(a.code);
+  assert.deepEqual([room.phase, room.round, room.players[1].walk], ['waiting', 0, [.5, 6]]);
+  b.send({ t: 'walk', at: null });
+  await a.until((x) => x.log.filter((m) => m.t === 'walk').length === 2);
+  a.send({ t: 'start' });
+  await b.until((x) => x.state.phase === 'betting');
+});
+
+const spam = async (from, id, n) => { for (let i = 0; i < n; i++) { from.send({ t: 'throw', id, item: 'dep' }); await new Promise((r) => setTimeout(r, times.toss + 15)); } };
+const thrownBy = (c, id) => c.log.filter((m) => m.t === 'throw' && m.from === id).length;
+const isIn = (c, id) => c.state.players.find((p) => p.id === id);
+
+test('ném quá tay lúc bàn đang chờ: nhắc trước, rồi bị bắt; không đủ người thì hết giờ được thả và ván tự mở', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await a.until((c) => c.state?.players.length === 2);
+  await b.until((c) => c.state);
+  const A = a.state.me, B = b.state.me;
+  await spam(a, B, HEAT.max - 1);
+  const warned = (c) => c.log.filter((m) => m.t === 'notice' && m.fx === 'whistle').length;
+  assert.equal(warned(a), 1);
+  assert.equal(warned(b), 0);
+  assert.equal(isIn(a, A).jail, false);
+  a.send({ t: 'throw', id: B, item: 'dep' });
+  await b.until((c) => c.log.some((m) => m.t === 'arrest' && m.id === A) && isIn(c, A).jail);
+  a.send({ t: 'start' });
+  a.send({ t: 'walk', at: .3, r: 7 });
+  await a.until((c) => c.state.phase === 'betting'); // thả xong ván tự mở
+  assert.equal(isIn(a, A).jail, false);
+  assert.equal(isIn(a, A).walk, null);
+  assert.ok(isIn(a, A).inRound);
+  assert.equal(thrownBy(b, A), HEAT.max);
+});
+
+test('ném quá tay khi đang có tiền trong ván: chơi nốt, nghỉ đúng ván sau rồi vào lại', async (t) => {
+  const { g, url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  const d = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Dũng' });
+  await a.until((c) => c.state?.players.length === 3);
+  const room = g.rooms.get(a.code);
+  room.times = { ...room.times, bet: 60000, peek: 60000, result: 400 };
+  const A = a.state.me, B = b.state.me, all = [a, b, d];
+  const bet = () => { for (const c of all) c.send({ t: 'bet', amount: 10000 }); };
+  const show = () => { for (const c of all) c.send({ t: 'show' }); };
+  a.send({ t: 'start' });
+  await a.until((c) => c.state.phase === 'betting');
+  bet();
+  await a.until((c) => c.state.phase === 'peek');
+  const first = a.state.round;
+  await spam(a, B, HEAT.max);
+  await b.until((c) => isIn(c, A).wanted);
+  assert.ok(isIn(b, A).inRound && !isIn(b, A).jail); // tiền còn trong ván
+  await spam(a, B, 1);
+  assert.equal(thrownBy(b, A), HEAT.max);
+  show();
+  await b.until((c) => c.state.phase === 'result' && isIn(c, A).jail);
+  assert.notEqual(a.book.rows.find((r) => r.id === A), undefined);
+  await b.until((c) => c.state.phase === 'betting' && c.state.round === first + 1);
+  assert.ok(!isIn(b, A).inRound && isIn(b, A).jail);
+  bet();
+  await b.until((c) => c.state.phase === 'peek');
+  show();
+  await b.until((c) => c.state.phase === 'betting' && c.state.round === first + 2);
+  assert.ok(isIn(b, A).inRound && !isIn(b, A).jail);
+});
+
+test('đang đặt cược mà chưa đặt thì bị bắt ngay, ván này nghỉ, ván sau được thả', async (t) => {
+  const { g, url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.code);
+  const room = g.rooms.get(a.code);
+  for (const name of ['Bình', 'Dũng']) await client(url, { t: 'join', mode: 'code', code: a.code, name });
+  await a.until((c) => c.state?.players.length === 3);
+  room.times = { ...room.times, bet: 60000 };
+  a.send({ t: 'start' });
+  await a.until((c) => c.state.phase === 'betting');
+  const [x, y] = room.players.filter((p) => p.id !== room.bankerId);
+  for (let i = 0; i < HEAT.max; i++) room.heat(x);
+  assert.equal(x.jail, room.round);
+  assert.equal(x.inRound, false);
+  assert.equal(room.phase, 'betting');
+  room.bet(y, 10000);
+  for (let i = 0; i < HEAT.max; i++) room.heat(y); // đặt rồi thì chơi nốt
+  assert.ok(y.wanted && y.inRound && !y.jail);
+});
+
+test('góc hút thuốc: chỉ khi đang đi dạo, về ghế là dập', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await b.until((c) => c.state?.players.length === 2);
+  const A = a.state.me;
+  a.send({ t: 'smoke', on: true });
+  a.send({ t: 'smoke', on: 'yes' });
+  a.send({ t: 'walk', at: .4, r: 9 });
+  await b.until((c) => c.log.some((m) => m.t === 'walk'));
+  assert.equal(isIn(b, A).smoke, false);
+  a.send({ t: 'smoke', on: true });
+  await b.until((c) => isIn(c, A).smoke);
+  a.send({ t: 'walk', at: null });
+  await b.until((c) => !isIn(c, A).smoke);
 });

@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GAMES, NOTES } from '/shared/rules.js';
-import { KICK_REACH, SEAT_R, TABLE_FAR, WALK_FAR, WALK_NEAR, ZAP_REACH, kindly, seatAngle, walkAngle } from '/shared/fun.js';
+import { KICK_REACH, SEAT_R, SMOKE, SMOKE_R, TABLE_FAR, WALK_FAR, WALK_NEAR, ZAP_REACH, kindly, seatAngle, walkAngle } from '/shared/fun.js';
 import { dealSize } from '/shared/tienlen.js';
 import { faceTexture, backTexture, drumTexture, floorTexture, glowTexture, noteTexture } from './textures.js';
 import { DRAW, RELEASE, SHOCK, makeAvatar } from './avatars.js';
 import { makeProp, makeArcs, makeBits, HITS } from './props.js';
 import { titles } from '/shared/fun.js';
+import { makeBauCua } from './baucua.js';
+import { SOLID, cellSpot, makeCorners } from './corner.js';
 
 const CW = .62, CH = .868;          // kích thước lá bài
 const TABLE_R = 3.4;
@@ -232,6 +234,8 @@ let cards = new Map();   // `${id}:${cửa}:${i}` -> Card; tiến lên: `me:${l�
 let focus = 0;           // xì dách: cửa đang cầm trên tay
 let game = null;
 let lift = 0;
+let baucua = null;       // chiếu, bát và xúc xắc bầu cua; chơi tới mới dựng
+let corners = null;      // chuồng, cảnh sát, góc hút thuốc
 let pileKey = '';        // tiến lên: bộ bài đang nằm giữa bàn
 let selected = new Set();
 const leaving = new Set();
@@ -296,6 +300,8 @@ export function setRoam(on) {
     seat.avatar.setHat(seat.hat);
     seat.avatar.hold(seat.hold);
     seat.avatar.setTitle(seat.title);
+    seat.avatar.fry(!!seat.jail);
+    seat.avatar.smoke(!!seat.smoke);
     seat.face = seat.a = 0; seat.r = roam.z; seat.y = FLOOR; seat.top = false; seat.vault = null; seat.jumpAt = -9; // đứng sẵn đúng chỗ, khỏi tính là vừa bước lùi
     scene.add(seat.avatar.root);
   } else {
@@ -320,10 +326,12 @@ export function jump(id = meId) {
   return true;
 }
 export const onTop = () => !!roam?.top;
+export const jailed = () => !!seats.get(meId)?.jail;
+export const nearSmoke = () => !!roam && !roam.top && Math.hypot(roam.x - SMOKE[0], roam.z - SMOKE[1]) < SMOKE_R;
 /** Nhảy lên giữa bàn, hoặc từ bàn nhảy xuống sàn. */
 export function mount() {
   const seat = seats.get(meId);
-  if (!roam || !seat?.avatar || seat.vault || clock < stunned) return;
+  if (!roam || !seat?.avatar || seat.vault || seat.jail || corners?.held(meId) || clock < stunned) return;
   inspect(null);
   const r = Math.hypot(roam.x, roam.z), a = r > .3 ? Math.atan2(roam.x, roam.z) : roam.yaw; // đứng ngay giữa thì nhảy lùi về phía ống kính
   roam.top = !roam.top;
@@ -333,6 +341,7 @@ export function mount() {
 /** Mình đang trong ván còn người này đứng trên bàn: vẽ mờ, không nhãn, không hiệu ứng, chạm xuyên qua, để khỏi che bài. */
 let playing = false;
 const faint = (id) => playing && !roam && !!(seats.get(id)?.top || seats.get(id)?.vault);
+export function arrest(id) { corners?.arrest(id); }
 /** Lại gần ngắm một người; null là lùi ra. */
 export function inspect(id) {
   if (!roam || id === meId || (id && !seats.get(id)?.avatar)) return;
@@ -352,8 +361,24 @@ export function carry(id, kind) {
   seat.hold = kind;
   seat.avatar?.hold(kind);
 }
+function bump(x, z) {
+  for (const [cx, cz, rad] of SOLID) {
+    const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz);
+    if (d < rad && d > 1e-4) { const k = rad / d; x = cx + dx * k; z = cz + dz * k; }
+    else if (d <= 1e-4) { x = cx + rad; z = cz; }
+  }
+  return [x, z];
+}
 function stepRoam(dt) {
-  const s = Math.sin(roam.yaw), c = Math.cos(roam.yaw), k = 1 - Math.exp(-dt * 12), pace = clock < stunned ? 0 : PACE; // đang bị giật thì chân cứng đơ
+  const seat = seats.get(meId);
+  if (seat?.jail) {
+    const goal = cellSpot(seat.spot || 0);
+    roam.x = Math.sin(goal.a) * goal.r; roam.z = Math.cos(goal.a) * goal.r;
+    roam.vx = roam.vz = roam.px = roam.pz = 0; roam.top = false;
+    return;
+  }
+  if (corners?.held(meId) || clock < stunned) { roam.vx = roam.vz = 0; }
+  const s = Math.sin(roam.yaw), c = Math.cos(roam.yaw), k = 1 - Math.exp(-dt * 12), pace = (corners?.held(meId) || clock < stunned) ? 0 : PACE; // đang bị giật thì chân cứng đơ
   roam.vx += ((c * roam.right - s * roam.ahead) * pace - roam.vx) * k;
   roam.vz += ((-s * roam.right - c * roam.ahead) * pace - roam.vz) * k;
   roam.x += (roam.vx + roam.px) * dt; roam.z += (roam.vz + roam.pz) * dt; // px, pz: đà bị đá văng, tắt dần
@@ -361,21 +386,28 @@ function stepRoam(dt) {
   roam.px *= fade; roam.pz *= fade;
   const r = Math.hypot(roam.x, roam.z) || 1, fit = (roam.top ? Math.min(TABLE_FAR, r) : Math.max(NEAR, Math.min(FAR, r))) / r; // chạm bàn hay tường thì trượt dọc theo
   roam.x *= fit; roam.z *= fit;
+  if (!roam.top) [roam.x, roam.z] = bump(roam.x, roam.z);
   roam.yaw += roam.right * dt * .62; // đi ngang thì ống kính vòng theo, bàn luôn nằm trong khung
 }
 /** Đưa nhân vật tới chỗ mới; người khác thì bước dần, vòng quanh bàn chứ không đi xuyên. */
 function moveSeat(id, seat, dt) {
-  const x0 = Math.sin(seat.a) * seat.r, z0 = Math.cos(seat.a) * seat.r, up = seat.walk != null || id === meId;
-  const top = id === meId ? roam.top : up && seat.walk[1] <= TABLE_FAR;
+  const x0 = Math.sin(seat.a) * seat.r, z0 = Math.cos(seat.a) * seat.r;
+  const locked = seat.jail ? cellSpot(seat.spot || 0) : null;
+  const up = !!locked || seat.walk != null || id === meId;
+  const top = id === meId ? !!roam?.top : up && !locked && seat.walk?.[1] <= TABLE_FAR;
   if (top !== seat.top) { seat.top = top; seat.vault = { at: clock, x: x0, z: z0, y: seat.y }; }
   let away = up, ground = top ? 0 : FLOOR, fly = 0;
   if (seat.vault) { // đang bay giữa sàn và mặt bàn
     const v = seat.vault, k = Math.min(1, (clock - v.at) / VAULT), e = k * k * (3 - 2 * k);
-    const goal = id === meId ? vA.set(roam.x, 0, roam.z) : vA.copy(up ? polar(toAngle(id, seat.walk[0]), seat.walk[1]) : polar(seat.angle, SEAT_R));
+    const goal = locked ? polar(locked.a, locked.r) : id === meId ? vA.set(roam.x, 0, roam.z) : vA.copy(up ? polar(toAngle(id, seat.walk[0]), seat.walk[1]) : polar(seat.angle, SEAT_R));
     const x = v.x + (goal.x - v.x) * e, z = v.z + (goal.z - v.z) * e;
     seat.a = Math.atan2(x, z); seat.r = Math.hypot(x, z);
     ground = v.y + (ground - v.y) * e; fly = 4 * k * (1 - k);
     if (k === 1) seat.vault = null;
+  } else if (locked) {
+    const gap = wrap(locked.a - seat.a);
+    seat.a += Math.sign(gap) * Math.min(Math.abs(gap) * Math.min(1, dt * 8), PACE * 1.3 * dt / Math.max(.4, seat.r));
+    seat.r += (locked.r - seat.r) * Math.min(1, dt * 6);
   } else if (top && id !== meId) { // trên bàn thì đi thẳng tới chỗ mới, không vòng quanh tâm
     const goal = polar(toAngle(id, seat.walk[0]), seat.walk[1]), gap = Math.hypot(goal.x - x0, goal.z - z0);
     const k = gap ? Math.min(1, dt * 8, PACE * 1.3 * dt / gap) : 0, x = x0 + (goal.x - x0) * k, z = z0 + (goal.z - z0) * k;
@@ -431,8 +463,8 @@ function updateAim() {
 }
 export const aiming = () => aim;
 /** Người đang nhắm có nằm trong tầm súng điện không. */
-export const canZap = () => !!roam && !roam.at && seats.has(aim) && gapTo(seats.get(aim)) < ZAP_REACH;
-export const canKick = () => !!roam && !roam.at && seats.has(aim) && gapTo(seats.get(aim)) < KICK_REACH;
+export const canZap = () => !!roam && !roam.at && !seats.get(meId)?.jail && seats.has(aim) && gapTo(seats.get(aim)) < ZAP_REACH;
+export const canKick = () => !!roam && !roam.at && !seats.get(meId)?.jail && seats.has(aim) && gapTo(seats.get(aim)) < KICK_REACH;
 /** Nhắm hẳn vào một người trong vài giây, dù đang đi đâu. */
 export function setAim(id) { if (roam && id !== meId && seats.get(id)?.avatar) { aim = id; aimHold = clock + 6; } }
 
@@ -600,6 +632,8 @@ export function showLobby() {
   for (const c of [...cards.values(), ...leaving]) c.dispose();
   cards.clear(); leaving.clear();
   marker.visible = false;
+  baucua?.root.removeFromParent(); baucua = null;
+  corners?.clear();
   if (!lobbyCards.length) {
     lobbyCards = [39, 26, 13].map((face, i) => {
       const c = new Card();
@@ -634,6 +668,8 @@ export function sync(s) {
   meId = s.me;
   playing = s.phase !== 'waiting' && !!s.players.find((p) => p.id === meId)?.inRound;
   game = s.game;
+  playing = !['waiting', 'result'].includes(s.phase);
+  corners ??= makeCorners({ scene, calm, sound: (name, id) => hooks.sound(name, id ? panOf(id) : 0), burst: (at, colors, n) => { if (!calm) bits.burst(at, colors, n); } });
   const tienlen = game === 'tienlen';
   const angles = layoutAngles(s.players);
   ringAngles = ring.map((id) => angles.get(id));
@@ -643,7 +679,7 @@ export function sync(s) {
   for (const p of s.players) {
     let seat = seats.get(p.id);
     if (!seat) {
-      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look), look: p.look, title: null, mask: null, hat: false, hold: null, walk: null, r: SEAT_R, y: FLOOR, top: false, vault: null, jumpAt: -9 };
+      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look), look: p.look, title: null, mask: null, hat: false, hold: null, walk: null, jail: false, smoke: false, spot: 0, puffing: false, r: SEAT_R, y: FLOOR, top: false, vault: null, jumpAt: -9 };
       seat.a = p.walk == null ? seat.angle : toAngle(p.id, p.walk[0]);
       seat.face = seat.a;
       if (p.walk != null) { seat.r = p.walk[1]; seat.top = seat.r <= TABLE_FAR; if (seat.top) seat.y = 0; }
@@ -652,12 +688,14 @@ export function sync(s) {
       seats.set(p.id, seat);
     }
     seat.to = angles.get(p.id);
-    seat.walk = p.walk; seat.gone = p.left;
+    seat.walk = p.walk; seat.gone = p.left; seat.jail = !!p.jail; seat.smoke = !!p.smoke; seat.puffing = !!p.smoke;
+    seat.avatar?.fry(!!p.jail);
+    seat.avatar?.smoke(!!p.smoke);
     if (seat.mask !== p.mask) { seat.mask = p.mask; seat.avatar?.setMask(p.mask); }
     if (seat.hat !== p.hat) { seat.hat = p.hat; seat.avatar?.setHat(p.hat); }
     if (p.id !== meId) carry(p.id, p.hold); // món của mình thì theo nút vừa bấm, khỏi chờ máy chủ
     if (seat.punish === undefined || s.phase !== 'result') punish(p.id, seat, p.punish); // vừa hết ván thì chờ lật bài, xem celebrate
-    const bet = tienlen || s.phase === 'result' || s.phase === 'waiting' ? 0 : p.bet * p.doors;
+    const bet = tienlen || game === 'baucua' || s.phase === 'result' || s.phase === 'waiting' ? 0 : p.bet * p.doors;
     if (bet !== seat.bet) {
       if (bet) hooks.sound('chip');
       seat.bet = bet;
@@ -672,9 +710,8 @@ export function sync(s) {
   }
 
   if (roam?.at && !seats.has(roam.at)) inspect(null);
+  s.players.filter((p) => p.jail).forEach((p, i) => { seats.get(p.id).spot = i; });
 
-  const { rich, broke } = titles(s.players);
-  for (const [id, seat] of seats) seat.avatar?.setTitle(seat.title = id === rich ? 'rich' : id === broke ? 'broke' : null);
 
   const holder = tienlen ? s.tl?.turn : s.bankerId; // đĩa vàng: nhà cái, hoặc người đến lượt
   marker.visible = seats.has(holder) && s.phase !== 'waiting';
@@ -689,7 +726,7 @@ export function sync(s) {
     cards = new Map();
     roundKey = key;
     dealEnd = 0; pileKey = ''; focus = 0;
-    dealing = !!key && lastPhase === 'betting';
+    dealing = !!key && lastPhase === 'betting' && game !== 'baucua';
     if (tienlen) {
       if (dealing) {
         const n = s.players.filter((p) => p.inRound).length;
@@ -715,6 +752,12 @@ export function sync(s) {
       c.flipAt = Math.max(clock + (c.wait > 0 ? c.wait + .5 : .01), dealEnd) + (p.id === meId ? 0 : i * .17);
     }
   } });
+  if (game === 'baucua') {
+    baucua ??= makeBauCua({ notes: (amount, max) => notesFor(amount, max).map(noteMesh), angleOf: (id) => seats.get(id)?.to ?? 0, sound: (name) => hooks.sound(name), calm });
+    if (!baucua.root.parent) scene.add(baucua.root);
+    const show = baucua.sync(s, clock);
+    if (show) dealEnd = clock + show; // tiền, thẻ kết quả, nhân vật đều chờ mở bát xong
+  } else baucua?.root.removeFromParent();
   lastPhase = s.phase;
 }
 
@@ -728,6 +771,14 @@ function newCard(p, h, i, wait) {
   c.target = c.inHand ? handTarget(i, h) : tableTarget(p.id, i, h);
   cards.set(`${p.id}:${h}:${i}`, c);
   return c;
+}
+
+/** Vương miện cho người lời nhất, mây mưa cho người lỗ nhất. */
+export function setTitles({ rich, broke }) {
+  for (const [id, seat] of seats) {
+    const title = id === rich ? 'rich' : id === broke ? 'broke' : null;
+    if (seat.title !== title) seat.avatar?.setTitle(seat.title = title);
+  }
 }
 
 /** Còn bao nhiêu giây nữa thì chia xong bài. */
@@ -1107,6 +1158,32 @@ export function handTop(x) {
   return top;
 }
 
+/** Khung màn hình của từng cụm bài đang ngửa (bài mình, bài từng người, bộ vừa đánh), để chữ và hình bật lên biết mà né. */
+export function faceUp() {
+  const groups = {};
+  for (const [key, c] of cards) {
+    if (c.old || (c.flipTo !== 1 && !c.flipAt && !c.inHand)) continue;
+    c.target?.(c); // chỗ lá bài sẽ nằm, không phải chỗ đang bay
+    const g = groups[key.slice(0, key.lastIndexOf(':'))] ??= { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      vA.set(sx * CW * c.ts / 2, sy * CH * c.ts / 2, 0).applyQuaternion(c.tq).add(c.tp).project(camera);
+      const x = (vA.x * .5 + .5) * innerWidth, y = (.5 - vA.y * .5) * innerHeight;
+      g.x0 = Math.min(g.x0, x); g.x1 = Math.max(g.x1, x); g.y0 = Math.min(g.y0, y); g.y1 = Math.max(g.y1, y);
+    }
+  }
+  const list = Object.values(groups);
+  for (const [x0, y0, z0, x1, y1, z1, weight] of baucua?.root.parent ? baucua.solid() : []) {
+    const g = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, weight };
+    for (const cx of [x0, x1]) for (const cy of [y0, y1]) for (const cz of [z0, z1]) {
+      vA.set(cx, cy, cz).project(camera);
+      const x = (vA.x * .5 + .5) * innerWidth, y = (.5 - vA.y * .5) * innerHeight;
+      g.x0 = Math.min(g.x0, x); g.x1 = Math.max(g.x1, x); g.y0 = Math.min(g.y0, y); g.y1 = Math.max(g.y1, y);
+    }
+    list.push(g);
+  }
+  return list;
+}
+
 const dummy = new THREE.Object3D();
 let last = performance.now();
 let slow = 0;
@@ -1128,7 +1205,8 @@ export function start(onFrame) {
       lookTo.set(wide ? -Math.cos(a) * 2.6 : 0, wide ? 1.2 : -1.9, wide ? Math.sin(a) * 2.6 : 0);
     } else {
       const far = Math.min(2.6, Math.max(1, (wide ? 1.52 : 1.16) / camera.aspect));
-      const above = wide ? 0 : (1 - tight) * 3; // màn dọc đông người: nhìn từ cao hơn cho hai bên giãn ra
+      const top = game === 'baucua' ? 1 : 0; // chiếu bầu cua nằm phẳng: nhìn từ cao hơn cho rõ hình
+      const above = Math.max(top, wide ? 0 : (1 - tight) * 3); // màn dọc đông người: nhìn từ cao hơn cho hai bên giãn ra
       // về ghế thì đi vòng theo chiều gần hơn, không bay ngang qua bàn
       if (roam) { stepRoam(dt); yaw = roam.yaw; } else yaw = Math.abs(yaw) < .001 ? 0 : yaw - Math.sign(yaw) * Math.min(Math.abs(yaw) * (1 - Math.exp(-dt * 7)), dt * 4);
       const who = roam?.at && seats.get(roam.at);
@@ -1174,15 +1252,17 @@ export function start(onFrame) {
         seat.avatar.update(clock);
       }
     }
+    corners?.update(dt, clock, seats);
     const boss = seats.get(marker.userData.id);
     if (boss) {
-      markerTo.copy(polar(boss.angle, game === 'tienlen' ? 3.08 : 1.55, .03));
+      markerTo.copy(polar(boss.angle, game === 'tienlen' || game === 'baucua' ? 3.08 : 1.55, .03));
       marker.position.lerp(markerTo, 1 - Math.exp(-dt * 5));
     }
     for (const c of cards.values()) c.update(dt);
     for (const c of lobbyCards) c.update(dt);
     for (const c of leaving) { c.update(dt); if (clock > c.dieAt) { c.dispose(); leaving.delete(c); } }
 
+    if (baucua?.root.parent) baucua.update(clock, camera);
     updateAim();
     updateBlows();
     updateZaps();

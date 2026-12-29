@@ -174,6 +174,11 @@ const BUILD = {
     }
     for (const [y, r] of [[-.06, .1], [.0, .12]]) part(g, new THREE.TorusGeometry(r, .008, 6, 28), thread, 0, y, 0).rotation.x = Math.PI / 2;
   },
+  duicui(g) { // dùi cui cảnh sát, không nằm trong hàng đồ ném
+    part(g, new THREE.CylinderGeometry(.028, .034, .62, 10), mat(0x2a2118, { roughness: .55 }), 0, .08, 0);
+    part(g, new THREE.CylinderGeometry(.04, .04, .08, 10), mat(0x1a120c), 0, -.26, 0);
+    part(g, new THREE.SphereGeometry(.038, 10, 8), mat(0x3a2c20), 0, .4, 0);
+  },
   bocung(g) { // lon nước tăng lực
     const tin = mat(0xd5dade, { metalness: .6, roughness: .3 }), side = mat(0xffffff, { map: canLabel(), metalness: .25, roughness: .35 });
     part(g, new THREE.CylinderGeometry(.14, .14, .34, 32, 1, true), side).rotation.y = Math.PI / 2; // xoay một mặt nhãn ra trước

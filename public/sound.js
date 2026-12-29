@@ -128,6 +128,7 @@ function voice(name) {
 const some = (a, b) => a + Math.random() * (b - a);
 const SOUNDS = {
   deal: () => noise(.09, 2600, .35),
+  rattle: () => { for (let i = 0; i < 16; i++) { const t = i * .088 + some(0, .04); tone(some(1500, 2600), t, .05, some(.05, .11), 'triangle'); noise(.03, some(2400, 4200), 1.6, t); } }, // xúc xắc lắc trong bát
   flip: () => noise(.14, 1500, .5),
   chip: () => noise(.07, 4200, .3), // tiếng tiền giấy
   // thang âm ngũ cung
@@ -240,6 +241,8 @@ const SOUNDS = {
     tone(70, 1.25, .25, .3, 'sine');
   },
   spark: () => { for (let i = 0; i < 6; i++) noise(.025, some(3000, 7000), some(.4, .9), i * .05); slide([[0, 120], [.3, 70]], { gain: .08, wobble: [47, 30], cut: 2200 }); },
+  siren: () => { slide([[0, 620], [.28, 880], [.56, 620], [.84, 880], [1.1, 640]], { gain: .14, type: 'square', wobble: [6, 18], cut: 2400 }); },
+  gate: () => { noise(.08, 900, 1.4); tone(180, 0, .12, .22, 'sine'); tone(140, .18, .2, .18, 'triangle'); noise(.12, 420, .8, .22); },
   paper: () => { for (let i = 0; i < 5; i++) noise(.05, some(2400, 3800), .6, i * .055); },
   /** Tiền rơi: két mở cái keng. */
   cash: () => { for (let i = 0; i < 4; i++) noise(.03, 4200, .4, i * .05); tone(1568, .22, .5, .1, 'sine'); tone(2093, .3, .7, .1, 'sine'); },

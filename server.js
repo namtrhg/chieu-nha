@@ -86,8 +86,9 @@ export function createGame({ times = {} } = {}) {
   let closing = false;
   const server = http.createServer((req, res) => {
     if (req.url === '/rooms') {
+      const list = JSON.stringify(openRooms());
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify(openRooms()));
+      return res.end(list);
     }
     if (req.url !== '/healthz') return serveStatic(req, res);
     res.writeHead(closing ? 503 : 200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
@@ -97,14 +98,14 @@ export function createGame({ times = {} } = {}) {
 
   // Các bàn hiện ở sảnh: chỉ bàn công khai còn người đang ngồi. Bàn riêng không bao giờ lộ mã ra đây.
   function openRooms() {
-    return [...rooms.values()].filter((r) => r.isPublic && r.host?.ws).map((r) => {
+    return [...rooms.values()].filter((r) => r.isPublic && r.host?.ws).map((r) => r.guard(() => {
       const seated = r.players.filter((p) => !p.left);
       return {
         code: r.code, game: r.nextGame, host: r.host.name, playing: r.phase !== 'waiting',
         people: seated.filter((p) => p.ws).length, bots: seated.filter((p) => p.bot).length,
         seats: seatsOf(r.nextGame), full: r.players.length >= seatsOf(r.nextGame),
       };
-    }).sort((a, b) => a.full - b.full || b.people - a.people).slice(0, MAX_LISTED);
+    })).filter(Boolean).sort((a, b) => a.full - b.full || b.people - a.people).slice(0, MAX_LISTED);
   }
 
   function newRoom(isPublic, game) {
@@ -160,7 +161,8 @@ export function createGame({ times = {} } = {}) {
         }
         if (m.t !== 'join') return;
         const name = clean(m.name, 16) || `Khách ${randomInt(100, 1000)}`;
-        const game = Object.hasOwn(GAMES, clean(m.game, 10)) ? m.game : 'bacay';
+        const asked = clean(m.game, 10);
+        const game = Object.hasOwn(GAMES, asked) ? asked : 'bacay';
         let target;
         if (m.mode === 'create') target = newRoom(m.open === true, game);
         else if (m.mode === 'quick') {
@@ -184,7 +186,7 @@ export function createGame({ times = {} } = {}) {
       const isHost = room.host === player;
       switch (m.t) {
         case 'start': return room.start();
-        case 'bet': return room.bet(player, m.amount, m.doors);
+        case 'bet': return m.bets ? room.betFaces(player, m.bets) : room.bet(player, m.amount, m.doors);
         case 'unbet': return room.unbet(player);
         case 'skip': return room.skip(player);
         case 'show': return room.show(player);
@@ -193,8 +195,10 @@ export function createGame({ times = {} } = {}) {
         case 'check': return room.checkOne(player, m.id, m.hand);
         case 'play': return room.play(player, m.cards);
         case 'pass': return room.pass(player);
+        case 'open': return room.open(player);
         case 'setStake': return isHost && room.setStake(m.amount);
         case 'setGame': return isHost && room.setGame(m.game);
+        case 'setSpice': return isHost && room.setSpice(m.level);
         case 'resetBook': return isHost && room.resetBook();
         case 'addBot': return void (isHost && room.addBot());
         case 'removeBot': return isHost && room.removeBot();
@@ -207,6 +211,7 @@ export function createGame({ times = {} } = {}) {
         case 'hat': return room.setHat(player, m.on);
         case 'hold': return room.hold(player, m.item);
         case 'walk': return room.walk(player, m.at, m.r, m.top);
+        case 'smoke': return room.puff(player, m.on);
         case 'jump': return room.jump(player);
         case 'kick': return room.kick(player, m.id);
         case 'zap': return room.zap(player, m.id);
@@ -219,7 +224,7 @@ export function createGame({ times = {} } = {}) {
       }
     }
 
-    ws.on('close', (code) => player && room.disconnect(player, ws, code === 1001)); // 1001: đóng tab hay tải lại trang
+    ws.on('close', (code) => player && room.guard(() => room.disconnect(player, ws, code === 1001))); // 1001: đóng tab hay tải lại trang
   });
 
   const beat = setInterval(() => {

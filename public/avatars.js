@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { makeProp } from './props.js';
 import { maskTexture } from './textures.js';
 
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .75, ...o });
 function mesh(geo, material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, material);
@@ -25,7 +27,9 @@ const LOOKS = [
   { shirt: 0xd9708f, skin: 0xd79c6c, hat: 'bun' },
 ];
 
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Cảnh sát canh chuồng; không nằm trong LOOKS nên không ai trùng mặt. */
+const COP = { shirt: 0x2c4f8f, skin: 0xe0a878, hat: 'canhsat' };
+
 /** Vung tay bao lâu thì món rời tay (giây). */
 export const RELEASE = .3;
 /** Rút súng điện bao lâu thì tia điện phóng ra, và người trúng bị giật bao lâu (giây). */
@@ -46,7 +50,7 @@ function through(t, marks) {
 
 /** Nhân vật chibi, mặt nhìn về phía -z cục bộ (tâm bàn). */
 export function makeAvatar(look) {
-  const L = LOOKS[look % LOOKS.length];
+  const L = look === 'cop' ? COP : LOOKS[look % LOOKS.length];
   const root = new THREE.Group(), whole = new THREE.Group(); // whole: cả người, lộn một vòng khi bị đá
   const body = new THREE.Group();
   const head = new THREE.Group();
@@ -101,7 +105,7 @@ export function makeAvatar(look) {
   const own = new THREE.Group(), bare = new THREE.Group(); // own: nón của mình, cất đi khi phải đội nón rách; bare: tóc chỉ hiện lúc để đầu trần
   head.add(own, bare);
   (L.hat === 'coi' ? bare : head).add(cap());
-  if (!['khan', 'coi'].includes(L.hat)) { // ai không có khăn hay mũ riêng thì đội nón lá
+  if (!['khan', 'coi', 'canhsat'].includes(L.hat)) { // ai không có khăn hay mũ riêng thì đội nón lá
     const brim = mesh(new THREE.ConeGeometry(.82, .52, 40, 1, true), straw, 0, .48, 0);
     straw.side = THREE.DoubleSide;
     own.add(brim);
@@ -120,7 +124,26 @@ export function makeAvatar(look) {
     const helmet = mesh(new THREE.SphereGeometry(.53, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x4b6238), 0, .08, 0);
     const brim = mesh(new THREE.CylinderGeometry(.68, .7, .05, 40), mat(0x4b6238), 0, .1, 0);
     own.add(helmet, brim);
+  } else if (L.hat === 'canhsat') {
+    const navy = mat(0x1d3566), top = mesh(new THREE.CylinderGeometry(.66, .5, .2, 36), navy, 0, .5, .04), gilt = mat(0xf0b83c, { metalness: .8, roughness: .25 });
+    top.rotation.x = -.1;
+    const visor = mesh(new THREE.SphereGeometry(.5, 28, 8, Math.PI, Math.PI, 0, Math.PI / 2), dark, 0, .3, -.12);
+    visor.scale.set(1, .12, .95); visor.rotation.x = -.2;
+    const badge = mesh(new THREE.SphereGeometry(.09, 12, 10), gilt, 0, .42, -.52);
+    badge.scale.z = .4;
+    own.add(top, mesh(new THREE.CylinderGeometry(.5, .5, .16, 36), dark, 0, .33, .02), visor, badge);
+    const chest = mesh(new THREE.SphereGeometry(.08, 12, 10), gilt, -.2, .78, -.38), tash = mesh(new THREE.TorusGeometry(.1, .035, 8, 20, Math.PI), hair, 0, -.14, -.45);
+    chest.scale.z = .35; tash.scale.set(1.5, .7, .6);
+    body.add(chest, mesh(new THREE.CylinderGeometry(.485, .485, .1, 32), dark, 0, .35, 0));
+    plain.add(tash);
   }
+  const cig = new THREE.Group(), ash = mat(0xff6a2a, { emissive: 0xff5a1a, emissiveIntensity: 1.6 });
+  const paper = mesh(new THREE.CylinderGeometry(.028, .028, .26, 10), mat(0xf6f0e2), 0, 0, -.13), tip = mesh(new THREE.SphereGeometry(.036, 10, 8), ash, 0, 0, -.27);
+  paper.rotation.x = Math.PI / 2;
+  cig.add(paper, tip);
+  cig.position.set(.1, -.17, -.46); cig.rotation.set(-.12, -.35, 0);
+  cig.visible = false;
+  head.add(cig);
   // vết cà chua, trứng dính trên mặt
   const stain = new THREE.Group(), goo = mat(0xffffff, { roughness: .25 });
   for (const [x, y, r] of [[0, .12, .17], [.15, .02, .09], [-.14, .06, .11], [.04, -.09, .07], [-.06, .25, .08]]) {
@@ -256,12 +279,13 @@ export function makeAvatar(look) {
   frizz.visible = smoke.visible = false;
   head.add(frizz, smoke);
 
-  const phase = look * 1.7;
+  const phase = look === 'cop' ? .6 : look * 1.7;
   let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9, crushAt = -9, kickAt = -9, knockAt = -9, zapAt = -9, zapFor = 0, shockAt = -9, act = null, actAt = 0, pace = 0, step = 0, leap = 0;
-  let ragged = false, hatted = false, sooty = false;
+  let ragged = false, hatted = false, sooty = false, burnt = false;
   /** Chọn nón hay tóc để hiện, rồi đặt vương miện và mây lên đúng đỉnh đầu. */
   function dress() {
-    own.visible = hatted && !ragged; bare.visible = !hatted && !ragged;
+    own.visible = hatted && !ragged && !burnt; bare.visible = !hatted && !ragged && !burnt;
+    frizz.visible = burnt && !ragged;
     const h = ragged ? .72 : hatted ? { khan: .52, coi: .6 }[L.hat] ?? .78 : L.hat === 'bun' ? .78 : .52;
     crown.position.y = h; cloud.position.y = h + .42;
   }
@@ -292,6 +316,11 @@ export function makeAvatar(look) {
     },
     /** Đội nón hay để đầu trần. */
     setHat(on) { hatted = on; dress(); },
+    /** Tóc dựng ngược, giữ tới khi được thả. */
+    fry(on) { burnt = on; dress(); },
+    /** Ngậm điếu thuốc. */
+    smoke(on) { cig.visible = on; },
+    mouth(out) { return tip.getWorldPosition(out); },
     /** Thay mặt bằng emoji (khoá trong MASKS); null là về mặt thật. */
     setMask(kind) {
       xray(false);
@@ -432,8 +461,8 @@ export function makeAvatar(look) {
         own.position.y = (.22 + Math.sin(t * 50) * .05) * jolt; // nón nảy khỏi đầu
       }
       xray(!solid && z < SHOCK && FLASHES.some(([a, b]) => z > a && z < b));
-      frizz.visible = z < 4.2 && !hatted && !ragged;
-      if (frizz.visible) frizz.scale.setScalar(through(z, [[0, .55], [.12, 1.12], [.3, 1], [3.6, 1], [4.2, .55]]) + Math.sin(t * 80) * .03 * jolt);
+      frizz.visible = (burnt || z < 4.2) && !hatted && !ragged;
+      if (frizz.visible) frizz.scale.setScalar(burnt && z >= 4.2 ? 1 : through(z, [[0, .55], [.12, 1.12], [.3, 1], [3.6, 1], [4.2, .55]]) + Math.sin(t * 80) * .03 * jolt);
       marks.lonoi.visible = sooty || (z > SHOCK && z < 4.6);
       smoke.visible = !solid && z > SHOCK - .2 && z < 4.2;
       if (smoke.visible) {
@@ -444,6 +473,7 @@ export function makeAvatar(look) {
           p.scale.setScalar((.05 + u * .15) * Math.min(1, (1 - u) * 4));
         });
       }
+      if (cig.visible) ash.emissiveIntensity = 1.1 + Math.sin(t * 2.2 + phase) * .8;
       const jaw = jolt ? 2.4 + Math.sin(t * 60) * .8 * jolt : t < talkUntil ? 1 + Math.abs(Math.sin(t * 15)) * 1.6 : 1;
       smile.scale.y = jaw;
       stain.visible = t < stainUntil;

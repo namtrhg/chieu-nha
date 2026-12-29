@@ -1,7 +1,8 @@
+import { beside, fit, pickSpot, rect } from '../public/spot.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { chatSound, handSound, mcLine, moveSounds, resultSound, titles, punished, EMOTES, MASKS, PUNISH, QUICK, THROWS, PANDA, pandaHit, pandaResult } from '../shared/fun.js';
+import { chatSound, facesAt, handSound, mcLine, moveSounds, quickAt, resultSound, smelly, throwsAt, titles, punished, EMOTES, MASKS, PUNISH, QUICK, SPICE, SPICE_START, THROWS, PANDA, pandaHit, pandaResult } from '../shared/fun.js';
 
 // lá = chất * 13 + hạng - 1
 test('nặn xong: quắc thì xì hơi, bài đẹp thì trầm trồ', () => {
@@ -40,7 +41,7 @@ test('kết quả ván: tiếng theo ăn thua của mình', () => {
 test('tiếng nào được gọi cũng có trong sound.js', async () => {
   const code = await readFile(new URL('../public/sound.js', import.meta.url), 'utf8');
   const have = new Set([...code.matchAll(/^ {2}(\w+): \(\) =>/gm)].map((m) => m[1]));
-  const used = ['fart', 'cheer', 'oink', 'squeak', 'whistle', 'boing', 'crickets', 'laugh', 'win', 'rimshot', 'trombone', 'fall', 'chop', 'turn', 'chip', 'flip', 'deal', ...Object.values(EMOTES).map((e) => e.fx), 'slam', 'splat', 'getout', 'fahh', ...QUICK.map((q) => q.fx).filter(Boolean)];
+  const used = ['fart', 'cheer', 'oink', 'squeak', 'whistle', 'boing', 'crickets', 'laugh', 'win', 'rimshot', 'trombone', 'fall', 'chop', 'turn', 'chip', 'flip', 'deal', 'rattle', 'zap', 'spark', 'siren', 'gate', ...Object.values(EMOTES).map((e) => e.fx), 'slam', 'splat', 'getout', 'fahh', ...QUICK.map((q) => q.fx).filter(Boolean)];
   for (const name of used) assert.ok(have.has(name), name);
   assert.equal(chatSound('Bủm!'), 'fart');
   assert.equal(chatSound('xin chào'), undefined);
@@ -104,6 +105,22 @@ test('mặt gấu trúc: ảnh nào cũng có file và được dùng, món nào
   for (const k of Object.keys(THROWS)) assert.ok(PANDA[pandaHit(k)]);
 });
 
+test('mức đùa: món bậy và câu tục chỉ có ở mức Mặn, mức Hiền không món nặng mùi', () => {
+  assert.deepEqual(SPICE.map((x) => x.name), ['Hiền', 'Vừa', 'Mặn']);
+  assert.equal(SPICE[SPICE_START].name, 'Vừa');
+  assert.ok(!throwsAt(0).some(smelly));
+  assert.ok(!throwsAt(1).includes('cut'));
+  assert.deepEqual(throwsAt(2), Object.keys(THROWS));
+  for (const level of [0, 1, 2]) {
+    assert.deepEqual(throwsAt(level).slice(0, 9), Object.keys(THROWS).slice(0, 9), 'phím 1 tới 9 không đổi theo mức đùa');
+    const said = [...quickAt(level).map((q) => q.text), ...Object.keys(PANDA).flatMap((mood) => facesAt(mood, level).map((f) => f[1]))].join('\n');
+    assert.equal(/cmn|gay/i.test(said), level === 2, SPICE[level].name);
+  }
+  for (const mood of Object.keys(PANDA)) assert.ok(facesAt(mood, 0).length, `mức Hiền thiếu mặt cho "${mood}"`);
+  assert.equal(chatSound('Gay!'), undefined); // gõ tay cũng không kêu
+  assert.equal(chatSound('Gay!', 2), 'gay');
+});
+
 test('hết ván: ai ăn ai thua đều có mặt gấu trúc, huề thì không', () => {
   const end = (...xs) => pandaResult(xs.map(([id, delta, bet = 10]) => ({ id, delta, bet })));
   assert.deepEqual(end(['a', -10], ['b', 40], ['c', 10], ['d', -40], ['e', 0]), [['a', 'thua'], ['b', 'dam'], ['c', 'thang'], ['d', 'chay']]);
@@ -114,4 +131,18 @@ test('hết ván: ai ăn ai thua đều có mặt gấu trúc, huề thì không
 test('mặt emoji: mỗi tên trong MASKS có đúng một ảnh', async () => {
   const files = (await readdir(new URL('../public/masks', import.meta.url))).filter((f) => f.endsWith('.webp'));
   assert.deepEqual(files.sort(), Object.keys(MASKS).map((k) => `${k}.webp`).sort());
+});
+
+test('chỗ trống trên màn hình: lấy chỗ đầu tiên không đè, hết chỗ thì đè ít nhất, luôn nằm trong màn', () => {
+  const tag = rect(100, 100, 80, 40);
+  const [down, up, left, right] = beside(tag, 60, 30);
+  assert.deepEqual(pickSpot([down, up], []), down);
+  assert.deepEqual(pickSpot([down, up], [down]), up);
+  assert.deepEqual(pickSpot([down, up, left, right], [down, up, left]), right);
+  const half = { ...up, x1: up.x0 + 10 };
+  assert.deepEqual(pickSpot([down, up], [down, half]), up);
+  for (const r of [down, up, left, right]) assert.deepEqual(pickSpot([r], [tag]), r); // quanh nhãn chứ không đè nhãn
+  const area = { x0: 0, y0: 0, x1: 320, y1: 640 };
+  assert.deepEqual(fit(rect(300, -20, 60, 30), area), rect(260, 0, 60, 30));
+  assert.deepEqual(fit(rect(0, 0, 400, 30), area), rect(-40, 0, 400, 30));
 });

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Chiếu Nhà: 3 cây, xì dách, tiến lên 3D cùng bạn bè</title>
-<meta name="description" content="Chơi 3 cây, xì dách và tiến lên 3D nhiều người trên trình duyệt, có sổ ghi lời lỗ, không cần đăng nhập.">
+<title>Chiếu Nhà: 3 cây, xì dách, tiến lên, bầu cua 3D cùng bạn bè</title>
+<meta name="description" content="Chơi 3 cây, xì dách, tiến lên và bầu cua 3D nhiều người trên trình duyệt, có sổ ghi lời lỗ, không cần đăng nhập.">
 <meta name="theme-color" content="#0b1f24">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/vendor/fonts/phudu/700.css">
@@ -21,7 +21,7 @@
 
 <main id="lobby">
   <h1>Chiếu Nhà</h1>
-  <p class="lead">3 cây, xì dách, tiến lên cùng bạn bè. Tiền chỉ ghi sổ, không cần tài khoản.</p>
+  <p class="lead">3 cây, xì dách, tiến lên, bầu cua cùng bạn bè. Tiền chỉ ghi sổ, không cần tài khoản.</p>
   <form id="joinForm" autocomplete="off">
     <label for="name">Tên của bạn</label>
     <input id="name" maxlength="16" placeholder="Ví dụ: Anh Tèo">
@@ -31,6 +31,7 @@
       <label><input type="radio" name="game" value="bacay" checked><span>3 cây</span></label>
       <label><input type="radio" name="game" value="xidach"><span>Xì dách</span></label>
       <label><input type="radio" name="game" value="tienlen"><span>Tiến lên</span></label>
+      <label><input type="radio" name="game" value="baucua"><span>Bầu cua</span></label>
     </fieldset>
     <label class="check"><input type="checkbox" id="openRoom" checked><span>Hiện bàn ở sảnh, ai cũng vào được</span></label>
     <button type="submit" id="createBtn" class="primary" data-mode="create">Tạo bàn rủ bạn</button>
@@ -59,8 +60,8 @@
     <button data-open="menu">Menu</button>
   </header>
   <div id="status" aria-live="polite"><span id="statusText"></span><i id="timer"><i></i></i></div>
-  <div id="banner" role="status"></div>
   <footer>
+    <div id="banner" role="status"></div>
     <div id="myPanda" class="panda" aria-hidden="true"></div>
     <div id="myBubble" class="bubble"></div>
     <div id="actions"></div>
@@ -97,8 +98,16 @@
       <label><input type="radio" name="next" value="bacay"><span>3 cây</span></label>
       <label><input type="radio" name="next" value="xidach"><span>Xì dách</span></label>
       <label><input type="radio" name="next" value="tienlen"><span>Tiến lên</span></label>
+      <label><input type="radio" name="next" value="baucua"><span>Bầu cua</span></label>
     </fieldset>
     <div id="stakeMenu"></div>
+    <fieldset class="seg" id="spiceSwitch">
+      <legend>Mức đùa</legend>
+      <label><input type="radio" name="spice" value="0"><span>Hiền</span></label>
+      <label><input type="radio" name="spice" value="1"><span>Vừa</span></label>
+      <label><input type="radio" name="spice" value="2"><span>Mặn</span></label>
+      <p id="spiceNote"></p>
+    </fieldset>
     <div class="row"><button id="addBot">Thêm máy</button><button id="removeBot">Bớt máy</button></div>
   </div>
   <div class="row"><button data-open="settings">Cài đặt</button><button data-open="rules">Luật chơi</button></div>
@@ -131,7 +140,7 @@
   <ul>
     <li>Bộ bài 52 lá, chia 2 lá, rút tối đa đến 5 lá. J, Q, K tính 10. Át tính 1, 10 hoặc 11 khi có đến 3 lá, từ 4 lá chỉ tính 1.</li>
     <li>Mỗi nhà con đặt được <b>1 đến 3 cửa</b>, mỗi cửa cùng một mức tiền. Từng cửa rút, dằn và tính tiền riêng với cái.</li>
-    <li>Các nhà con rút bài cùng lúc, đủ <b>16</b> mới được dằn. Quá 21 là quắc.</li>
+    <li>Các nhà con rút bài cùng lúc, đủ <b>16</b> mới được dằn. Quá 21 là quắc: cứ úp bài tỉnh bơ, tới lúc xét cả bàn mới biết.</li>
     <li><b>Cái</b> rút sau, đủ <b>15</b> thì mở bài xét từng người, giữa chừng vẫn được rút thêm. Hai bên cùng quắc thì hoà.</li>
     <li><b>Xì bàng</b> (2 Át) ăn gấp 3. <b>Xì dách</b> (Át với 10, J, Q, K) ăn gấp 2.</li>
     <li><b>Ngũ linh</b> (5 lá không quá 21) ăn gấp 2. Cùng ngũ linh thì ít điểm hơn thắng.</li>
@@ -149,14 +158,20 @@
     <li><b>Cóng</b>: chưa đánh được lá nào khi có người về nhất, trả người đó 3 lần cược.</li>
     <li><b>Tới trắng</b>: tứ quý 2, sảnh từ 3 đến Át, 5 đôi thông hoặc 6 đôi thì thắng ngay, mỗi người trả 3 lần cược. 5 người thì chỉ có thể tới trắng bằng tứ quý 2 hoặc 5 đôi thông, 6 người thì chỉ bằng tứ quý 2.</li>
   </ul>
+  <h3>Bầu cua</h3>
+  <ul>
+    <li>Sáu cửa: nai, bầu, gà, cá, cua, tôm. Mỗi người đặt tiền lên một hoặc nhiều cửa, rồi <b>cái</b> lắc ba xúc xắc và mở bát.</li>
+    <li>Cửa ra <b>một, hai, ba mặt</b> thì ăn 1, 2, 3 lần tiền đặt ở cửa đó. Cửa không ra thì mất tiền cửa đó cho cái.</li>
+    <li>Ván nào cũng chuyền cái cho người ngồi kế. Hết giờ mà cái chưa mở thì bát tự mở.</li>
+  </ul>
   <h3>Cách chơi</h3>
-  <p>Tiến lên: chạm lá bài để chọn rồi bấm Đánh, hoặc bấm Gợi ý. 3 cây và xì dách: kéo lá bài từ mép để nặn từ từ, hoặc chạm một cái để lật ngay. Lỡ đặt nhầm thì bấm Đổi cược trước khi chia bài. Hết giờ mà chưa đặt cược thì nghỉ ván đó.</p>
+  <p>Tiến lên: chạm lá bài để chọn rồi bấm Đánh, hoặc bấm Gợi ý. 3 cây và xì dách: kéo lá bài từ mép để nặn từ từ, hoặc chạm một cái để lật ngay. Bầu cua: chọn tờ tiền rồi chạm vào từng cửa, chạm nhiều lần thì cộng thêm. Lỡ đặt nhầm thì bấm Đổi cược trước khi chia bài. Hết giờ mà chưa đặt cược thì nghỉ ván đó.</p>
   <p>Tạo bàn thì bàn hiện ở sảnh cho mọi người thấy và vào chơi. Chỉ muốn chơi với bạn bè thì bỏ chọn “Hiện bàn ở sảnh” trước khi tạo rồi gửi link mời.</p>
-  <p>Đi dạo: ai không vào ván thì bấm Đi dạo để rời ghế đi tự do quanh phòng, cả bàn đều thấy. Điện thoại: gạt cần để đi, có nút Ném, Đá, Chích, Lên bàn, Nhảy, Soi. Máy tính: W A S D để đi, Space để nhảy, E để ném, F để đá, R để chích điện, T để nhảy lên bàn hoặc nhảy xuống, Q để soi, phím 1 tới 9 hoặc lăn chuột để đổi món. Vòng sáng dưới chân là người đang được nhắm; chạm thẳng vào ai thì ném người đó, không cần dừng lại. Vòng chuyển đỏ là đủ gần để đá văng; nút Chích sáng xanh là đủ gần để chích điện, chích xong phải chờ súng sạc lại. Vuốt màn hình để xoay góc nhìn. Hàng mặt mèo để thay mặt nhân vật, bấm lại thì về mặt thật; ô Đội nón kế bên để đội hoặc cởi nón. Ai đang chơi thì chỉ thấy người đứng trên bàn là cái bóng mờ, không che bài. Bài úp vẫn là bí mật. Ván mới bắt đầu thì tự về ghế.</p>
-  <p>Chọc nhau: chạm vào một người để ném đồ: dép, cà chua, dưa hấu, sầu riêng, mắm tôm, gà cao su, cầu lông, lon bò cụng, hoa, tim… có 20 món. Người lời nhất đội vương miện, người lỗ nhất có mây mưa trên đầu.</p>
+  <p>Đi dạo: ai không vào ván thì bấm Đi dạo để rời ghế đi tự do quanh phòng, cả bàn đều thấy. Điện thoại: gạt cần để đi, có nút Ném, Đá, Chích, Lên bàn, Nhảy, Soi. Máy tính: W A S D để đi, Space để nhảy, E để ném, F để đá, R để chích điện, T để nhảy lên bàn hoặc nhảy xuống, Q để soi, phím 1 tới 9 hoặc lăn chuột để đổi món. Vòng sáng dưới chân là người đang được nhắm; chạm thẳng vào ai thì ném người đó, không cần dừng lại. Vòng chuyển đỏ là đủ gần để đá văng; nút Chích sáng xanh là đủ gần để chích điện, chích xong phải chờ súng sạc lại. Vuốt màn hình để xoay góc nhìn. Hàng mặt mèo để thay mặt nhân vật, bấm lại thì về mặt thật; ô Đội nón kế bên để đội hoặc cởi nón. Ai đang chơi thì chỉ thấy người đứng trên bàn là cái bóng mờ, không che bài. Bài úp vẫn là bí mật. Ván mới bắt đầu vẫn đi tiếp được; muốn chơi thì bấm Về ghế, ván sau sẽ có bạn.</p>
+  <p>Chọc nhau: chạm vào một người để ném đồ: dép, cà chua, dưa hấu, sầu riêng, mắm tôm, gà cao su, cầu lông, lon bò cụng, hoa, tim… có 20 món. Chủ bàn chọn mức đùa Hiền, Vừa hay Mặn trong Menu, càng mặn càng nhiều món và câu ghẹo. Người lời nhất đội vương miện, người lỗ nhất có mây mưa trên đầu. Ném dồn dập thì cảnh sát nhắc; ném quá tay thì bị chích điện rồi dẫn về chuồng, nghỉ một ván. Đang đi dạo mà đứng vào góc hút thuốc thì tự châm một điếu.</p>
   <p>Ném hội đồng: ba người cùng ném một người trong vài giây thì món đồ khổng lồ rơi từ trên trời xuống. Ai thua đậm nhất ván bị bôi lọ nồi, đội nón rách hoặc mọc mũi heo tới hết ván sau, không mất thêm tiền. Bấm Nói chuyện để nhân vật nhảy múa, khóc lóc, lạy, vỗ bàn hay lêu lêu.</p>
   <form method="dialog"><button class="primary">Đã hiểu</button></form>
 </dialog>
-<script type="module" src="/main.js"></script>
+<script type="module" src="/boot.js"></script>
 </body>
 </html>

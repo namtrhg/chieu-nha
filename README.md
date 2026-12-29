@@ -1,6 +1,6 @@
 # Chiếu Nhà
 
-Game bài 3D nhiều người chơi trên trình duyệt, ưu tiên điện thoại: 3 cây, xì dách (đặt 1 đến 3 cửa) và tiến lên miền Nam (tối đa 6 người một ván). Không cần đăng nhập. Tiền trong game chỉ là con số ghi vào sổ, không có giao dịch thật. Cần Node.js 18 trở lên.
+Game bài 3D nhiều người chơi trên trình duyệt, ưu tiên điện thoại: 3 cây, xì dách (đặt 1 đến 3 cửa), tiến lên miền Nam (tối đa 6 người một ván) và bầu cua. Không cần đăng nhập. Tiền trong game chỉ là con số ghi vào sổ, không có giao dịch thật. Cần Node.js 18 trở lên.
 
     npm install
     npm start        # http://localhost:3300, đổi cổng: PORT=8080 npm start
@@ -9,6 +9,7 @@ Game bài 3D nhiều người chơi trên trình duyệt, ưu tiên điện tho�
 Chơi cùng Wi-Fi: bấm nút "Mời" trong bàn để chép link có địa chỉ mạng nội bộ rồi gửi cho bạn bè.
 
 - `shared/rules.js`: luật 3 cây và xì dách, mệnh giá tiền, mức cược tối đa, số cửa tối đa
+- `shared/baucua.js`: luật bầu cua, đặt cửa, tính tiền, máy đặt
 - `shared/tienlen.js`: luật tiến lên, tính tiền chặt heo, thối heo, cóng, tới trắng, và cách máy chọn bài
 - `shared/fun.js`: tình huống nào kêu tiếng gì, câu chọc nhau, câu máy nói, câu MC, danh hiệu, các món ném được, hình phạt người thua, động tác nhân vật; bản thân các tiếng nằm ở `public/sound.js`, file thu thật và nguồn ở `public/sfx/`
 - `public/props.js`: hình 3D của đồ ném, mảnh vụn và pháo giấy; `public/music.js`: nhạc nền tự soạn (đàn tranh, sáo). Bảng Cài đặt chỉnh nhạc, tiếng động, MC, rung, lưu trong máy người chơi. MC đọc bằng giọng tiếng Việt cài sẵn trong máy, máy không có thì nút tự ẩn
@@ -17,7 +18,9 @@ Chơi cùng Wi-Fi: bấm nút "Mời" trong bàn để chép link có địa ch�
 - Mặt gấu trúc tự bật: ăn, thua, cháy túi, bị ném, bị đá, bị chích điện, chặt heo, còn 1 lá, lâu không đánh, rớt mạng. Ảnh nằm ở `public/panda/`; máy chủ chọn ảnh và câu rồi gửi đi, nên cả bàn cùng thấy một mặt
 - Mặt emoji: lúc đi dạo có thanh chọn mặt phía trên hàng đồ ném, bấm là thay mặt nhân vật, bấm lại thì về mặt thật, cả bàn đều thấy. Ô “Đội nón” kế bên để đội hoặc cởi nón, mặc định là đầu trần. Ảnh nằm ở `public/masks/`, tên nút ở `MASKS` trong `shared/fun.js`
 - Rớt mạng: giữ ghế 30 giây (đóng hẳn tab thì 5 giây) rồi gỡ khỏi bàn; cùng tab đó quay lại vẫn nhận lại tên và sổ khi bàn còn. Cả bàn cùng rớt thì bàn được giữ 5 phút
-- Đi dạo: ai không ở trong ván thì bấm nút Đi dạo để đứng dậy, đi quanh phòng (W A S D, Space để nhảy; điện thoại có cần gạt), vừa đi vừa ném đồ (E hoặc chạm vào người đó; món đang chọn hiện trên tay nhân vật), lại gần thì đá văng (F), chích điện (R), soi gần (Q), nhảy lên bàn đi vòng vòng (T; người đang trong ván chỉ thấy bóng mờ, chạm xuyên qua được), cả bàn đều thấy. Ván mới thì tự về ghế. Chỉ là nhìn từ chỗ khác: máy chủ vẫn không gửi bài úp của ai cho người đi dạo
+- Đi dạo: ai không ở trong ván thì bấm nút Đi dạo để đứng dậy, đi quanh phòng (W A S D, Space để nhảy; điện thoại có cần gạt), vừa đi vừa ném đồ (E hoặc chạm vào người đó; món đang chọn hiện trên tay nhân vật), lại gần thì đá văng (F), chích điện (R), soi gần (Q), nhảy lên bàn đi vòng vòng (T; người đang trong ván chỉ thấy bóng mờ, chạm xuyên qua được), cả bàn đều thấy. Ván mới bắt đầu vẫn đi tiếp, không bị kéo về; bấm Về ghế thì được chia bài từ ván sau. Chỉ là nhìn từ chỗ khác: máy chủ vẫn không gửi bài úp của ai cho người đi dạo
+- Cảnh sát và chuồng: ném dồn dập thì bị nhắc, ném quá tay thì cảnh sát chích điện rồi dẫn về chuồng. Đang có tiền trong ván thì chơi nốt, hết ván mới bị bắt. Ngồi chuồng thì nghỉ một ván; bàn không đủ người thì hết giờ được thả. Luật nằm ở máy chủ
+- Góc hút thuốc: đang đi dạo mà đứng vào góc đó thì tự châm một điếu, cả bàn thấy khói; về ghế hoặc bước ra là dập
 - `public/`: giao diện và cảnh 3D (Three.js)
 
 ## Đưa lên Internet

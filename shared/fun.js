@@ -4,15 +4,25 @@ import { combo, tlRank } from './tienlen.js';
 
 const pick = (list, rnd) => list[Math.floor(rnd() * list.length)];
 
+/** Mức đùa của cả bàn, chủ bàn chọn trong Menu. Món, câu hay mặt nào không ghi mức thì mức nào cũng có. */
+export const SPICE = [
+  { name: 'Hiền', note: 'Không món nặng mùi, hợp chơi với cả nhà.' },
+  { name: 'Vừa', note: 'Có sầu riêng, mắm tôm và mấy câu cà khịa.' },
+  { name: 'Mặn', note: 'Thêm món bậy và câu tục. Cả bàn chịu chơi thì hẵng bật.' },
+];
+export const SPICE_START = 1;
+
 /** Câu nói nhanh; có `fx` thì cả bàn cùng nghe tiếng. */
 export const QUICK = [
   { text: 'Há há há!', fx: 'laugh' }, { text: 'Bủm!', fx: 'fart' }, { text: 'Te tò te…', fx: 'trombone' }, { text: 'Ụt ịt!', fx: 'oink' },
   { text: 'Cốc đầu nè!', fx: 'bonk' }, { text: 'Ba đùm chát!', fx: 'rimshot' }, { text: 'Hay lắm!', fx: 'cheer' }, { text: 'Im re vậy?', fx: 'crickets' },
-  { text: 'Get out!', fx: 'getout' }, { text: 'Phaaaa!', fx: 'fahh' }, { text: 'Gay!', fx: 'gay' }, { text: 'OMG wow!', fx: 'omg' },
+  { text: 'Get out!', fx: 'getout' }, { text: 'Phaaaa!', fx: 'fahh' }, { text: 'Gay!', fx: 'gay', spice: 2 }, { text: 'OMG wow!', fx: 'omg' },
   { text: 'Đập bàn!', fx: 'slam' }, { text: 'Dzô dzô!', fx: 'clink' },
   { text: 'Nặn đi!' }, { text: 'Đen thôi, đỏ quên đi' }, { text: 'Nhanh lên nào' }, { text: 'Nhà cái run chưa?' },
 ];
-export const chatSound = (text) => QUICK.find((q) => q.text === text)?.fx;
+export const quickAt = (spice) => QUICK.filter((q) => (q.spice ?? 0) <= spice);
+/** Tiếng kèm một câu. Gõ tay câu ngoài mức đùa của bàn thì chỉ là chữ, không kêu. */
+export const chatSound = (text, spice = SPICE_START) => quickAt(spice).find((q) => q.text === text)?.fx;
 
 /** Vừa nặn xong một tay bài (3 cây, xì dách). */
 export function handSound(game, cards) {
@@ -55,14 +65,15 @@ export function resultSound(s, rnd = Math.random) {
 }
 
 // ---------- ném đồ, máy chọc ghẹo, MC ----------
-/** Đồ ném được; hình và tiếng nằm ở public/props.js. */
+/** Đồ ném được; hình và tiếng nằm ở public/props.js. Món có ghi mức nằm cuối để phím 1 tới 9 không đổi theo mức đùa. */
 export const THROWS = {
-  dep: 'Dép', cachua: 'Cà chua', trung: 'Trứng', hoa: 'Hoa', bia: 'Bia', cut: 'Cứt',
-  duahau: 'Dưa hấu', banhkem: 'Bánh kem', saurieng: 'Sầu riêng', mamtom: 'Mắm tôm', ca: 'Cá', ga: 'Gà',
-  chao: 'Chảo', gach: 'Gạch', bongnuoc: 'Bóng nước', giay: 'Giấy', tim: 'Tim', tien: 'Tiền', caulong: 'Cầu lông', bocung: 'Bò cụng',
+  dep: 'Dép', cachua: 'Cà chua', trung: 'Trứng', hoa: 'Hoa', bia: 'Bia', duahau: 'Dưa hấu',
+  banhkem: 'Bánh kem', ca: 'Cá', ga: 'Gà', chao: 'Chảo', gach: 'Gạch', bongnuoc: 'Bóng nước',
+  giay: 'Giấy', tim: 'Tim', tien: 'Tiền', caulong: 'Cầu lông', bocung: 'Bò cụng',
+  saurieng: 'Sầu riêng', mamtom: 'Mắm tôm', cut: 'Cứt',
 };
-/** Món máy ném khi trả đũa. */
-export const REVENGE = ['dep', 'cachua', 'trung', 'cut', 'duahau', 'banhkem', 'saurieng', 'mamtom', 'ca', 'ga', 'chao', 'gach', 'bongnuoc', 'giay', 'caulong', 'bocung'];
+const THROW_SPICE = { saurieng: 1, mamtom: 1, cut: 2 };
+export const throwsAt = (spice) => Object.keys(THROWS).filter((k) => (THROW_SPICE[k] ?? 0) <= spice);
 
 const BOT_LINES = {
   win: ['Ăn rồi, tối nay có phở!', 'Hay không bằng hên', 'Cho xin ít lộc nha', 'Dễ như ăn kẹo', 'Há há há!', 'Tiền về, tiền về!'],
@@ -133,16 +144,16 @@ export function quip(delta, bet, rnd = Math.random) {
 }
 
 // ---------- mặt gấu trúc ----------
-/** Tâm trạng -> các cặp [ảnh trong public/panda, câu]. Máy chủ chọn rồi gửi cho cả bàn, để ai cũng thấy cùng một mặt. */
+/** Tâm trạng -> các mặt [ảnh trong public/panda, câu, mức đùa nếu có]. Máy chủ chọn rồi gửi cho cả bàn, để ai cũng thấy cùng một mặt. */
 export const PANDA = {
   vao: [['hai', 'Hai ~']],
   thang: [['oke', 'Ô kê la'], ['deu', 'Dễ như ăn kẹo'], ['hai', 'Ngại quá, lại ăn']],
   dam: [['deu', 'Đại gia đây'], ['oke', 'Tiền nhiều để làm gì'], ['deu', 'Đẳng cấp nó khác']],
-  thua: [['hettien', 'Tôi không có tiền'], ['khoc', 'Tiền chợ của tui'], ['chui', 'Thôi im cmn đi, đồ nhiều tiền'], ['khoc', 'Vợ biết là chết']],
-  chay: [['phuba', 'Phú bà, xin hãy bao nuôi tôi'], ['khoc', 'Bán xe đi bộ'], ['hettien', 'Tôi không có tiền'], ['lay', 'Cho xin lại tiền xe']],
+  thua: [['hettien', 'Tôi không có tiền'], ['khoc', 'Tiền chợ của tui'], ['chui', 'Cười cái gì mà cười'], ['khoc', 'Vợ biết là chết', 1], ['chui', 'Thôi im cmn đi, đồ nhiều tiền', 2]],
+  chay: [['phuba', 'Phú bà, xin hãy bao nuôi tôi', 1], ['khoc', 'Bán xe đi bộ'], ['hettien', 'Tôi không có tiền'], ['lay', 'Cho xin lại tiền xe']],
   dau: [['chui', 'Đứa nào ném?'], ['khoc', 'Đau nha'], ['hettien', 'U đầu rồi']],
   thoi: [['khoc', 'Cay mắt quá'], ['chui', 'Mùi gì vậy trời'], ['lay', 'Tha cho tui, thối quá']],
-  yeu: [['hai', 'Ngại quá à'], ['lay', 'Đội ơn nha'], ['phuba', 'Nữa đi, đừng ngại']],
+  yeu: [['hai', 'Ngại quá à'], ['lay', 'Đội ơn nha'], ['phuba', 'Nữa đi, đừng ngại', 1]],
   vang: [['chui', 'Ai đá tui?'], ['khoc', 'Gãy lưng rồi'], ['lay', 'Tha cho tui']],
   hut: [['lay', 'Xin lỗi, đá hụt'], ['deu', 'Hù thôi mà']],
   giat: [['khoc', 'Tê hết người rồi'], ['chui', 'Ai chích tui?'], ['lay', 'Rút điện ra giùm']],
@@ -153,6 +164,7 @@ export const PANDA = {
   lag: [['khoc', 'Mạng cùi bắp'], ['hettien', 'Tôi không có mạng']],
   ve: [['hai', 'Tui về rồi nè'], ['oke', 'Nhớ tui không?']],
 };
+export const facesAt = (mood, spice) => PANDA[mood].filter(([, , level = 0]) => level <= spice);
 
 /** Trúng món gì thì tâm trạng đó. */
 export const pandaHit = (item) => (kindly(item) ? 'yeu' : smelly(item) ? 'thoi' : 'dau');
@@ -186,3 +198,10 @@ export function walkAngle(i, at, n) {
 }
 /** Ghế ngồi cách tâm bàn bao xa; chân đá và súng điện với tới bao xa. */
 export const SEAT_R = 4.35, KICK_REACH = 2.3, ZAP_REACH = 3.4;
+
+/** Hai góc phòng, đặt cố định trên mọi máy: tâm [x, z], tâm bàn là gốc, ghế mình ở phía z dương. */
+export const CELL = [-4.7, -7.8], SMOKE = [4.7, -7.8];
+/** Đứng trong vòng này quanh góc hút thuốc là châm một điếu. */
+export const SMOKE_R = 2;
+/** Ném dồn dập trong khoảng times.heat: tới warn món thì cảnh sát nhắc, tới max món thì bị bắt. */
+export const HEAT = { warn: 8, max: 12 };
