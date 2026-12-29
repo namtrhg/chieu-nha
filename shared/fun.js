@@ -200,8 +200,22 @@ export function walkAngle(i, at, n) {
 export const SEAT_R = 4.35, KICK_REACH = 2.3, ZAP_REACH = 3.4;
 
 /** Hai góc phòng, đặt cố định trên mọi máy: tâm [x, z], tâm bàn là gốc, ghế mình ở phía z dương. */
-export const CELL = [-4.7, -7.8], SMOKE = [4.7, -7.8];
+export const CELL = [-3.4, -10.2], SMOKE = [4.3, -8.8];
 /** Đứng trong vòng này quanh góc hút thuốc là châm một điếu. */
 export const SMOKE_R = 2;
+
+// Người bị nhốt đi lại tự do trong chuồng. Chỗ đứng tính theo chuồng (x ngang, z ra xa bàn) nên máy nào cũng như nhau.
+const PEN_ROOM = { x: 1.75, back: .95, front: -1.3 }; // chừa song sắt và cái ghế phía sau
+const PEN_A = Math.atan2(...CELL), PEN_R = Math.hypot(...CELL);
+export const penClamp = (x, z) => [Math.max(-PEN_ROOM.x, Math.min(PEN_ROOM.x, x)), Math.max(PEN_ROOM.front, Math.min(PEN_ROOM.back, z))];
+/** Chỗ trong chuồng sang toạ độ phòng [x, z]. */
+export const penPoint = (x, z) => [Math.sin(PEN_A) * (PEN_R + z) + Math.cos(PEN_A) * x, Math.cos(PEN_A) * (PEN_R + z) - Math.sin(PEN_A) * x];
+/** Ngược lại: toạ độ phòng sang chỗ trong chuồng [x, z]. */
+export function toPen(x, z) {
+  const dx = x - CELL[0], dz = z - CELL[1];
+  return [Math.cos(PEN_A) * dx - Math.sin(PEN_A) * dz, Math.sin(PEN_A) * dx + Math.cos(PEN_A) * dz];
+}
 /** Ném dồn dập trong khoảng times.heat: tới warn món thì cảnh sát nhắc, tới max món thì bị bắt. */
 export const HEAT = { warn: 4, max: 6 };
+/** Đút lót công an: chỉ ai đang lời từ chừng này trong sổ mới đủ tiền. Tiền sang dòng "Công an" (id COP) nên sổ vẫn cân. */
+export const BRIBE = 500_000, COP = 'congan';

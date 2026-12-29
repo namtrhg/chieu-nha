@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createGame } from '../server.js';
 import { Room, DEFAULT_TIMES } from '../room.js';
-import { HEAT, PANDA, TABLE_FAR, WALK_FAR, WALK_NEAR, facesAt, kindly, pandaResult, throwsAt } from '../shared/fun.js';
+import { BRIBE, COP, HEAT, PANDA, TABLE_FAR, WALK_FAR, WALK_NEAR, facesAt, kindly, pandaResult, throwsAt, penClamp, penPoint, toPen } from '../shared/fun.js';
 import { isFull } from '../shared/rules.js';
 import { payout } from '../shared/baucua.js';
 import { TienLen, tlSort } from '../shared/tienlen.js';
@@ -1232,6 +1232,58 @@ test('đang đặt cược mà chưa đặt thì bị bắt ngay, ván này ngh�
   assert.ok(y.wanted && y.inRound && !y.jail);
 });
 
+test('đút lót công an: phải đang lời đủ; được thả thì mất 500k, sổ vẫn cân', async (t) => {
+  const { g, url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.code);
+  await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await a.until((c) => c.state?.players.length === 2);
+  const room = g.rooms.get(a.code), x = room.players[0];
+  room.times = { ...room.times, jail: 60000 };
+  const row = (net) => ({ id: x.id, name: 'An', bot: false, net, wins: 1, losses: 0, streak: 1 });
+  room.bribe(x); // không bị gì thì không mất tiền
+  for (let i = 0; i < HEAT.max; i++) room.heat(x);
+  room.book.set(x.id, row(BRIBE - 1000));
+  a.send({ t: 'bribe' });
+  await a.until((c) => c.log.some((m) => m.t === 'notice' && /đủ tiền/.test(m.text)));
+  assert.ok(x.jail);
+  assert.equal(room.book.get(x.id).net, BRIBE - 1000);
+  room.book.set(x.id, row(BRIBE));
+  a.send({ t: 'bribe' });
+  await a.until((c) => c.book?.rows.some((r) => r.id === COP) && !isIn(c, x.id).jail);
+  assert.equal(room.book.get(x.id).net, 0);
+  assert.equal(room.book.get(COP).net, BRIBE);
+  assert.deepEqual(a.book.history.at(-1).deltas, { [x.id]: -BRIBE, [COP]: BRIBE });
+  room.bribe(x); // thả rồi thì không trừ thêm
+  assert.equal(room.book.get(COP).net, BRIBE);
+  x.wanted = true; // đang bị canh cũng đút được
+  room.book.set(x.id, row(BRIBE * 2));
+  room.bribe(x);
+  assert.equal(x.wanted, false);
+  assert.equal(room.book.get(x.id).net, BRIBE);
+  assert.equal(room.book.get(COP).net, BRIBE * 2);
+});
+
+test('trong chuồng đi lại được nhưng không lọt ra ngoài song; ra ngoài chuồng thì thôi', async (t) => {
+  const { g, url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await a.until((c) => c.state?.players.length === 2);
+  const room = g.rooms.get(a.code), x = room.players[0];
+  room.times = { ...room.times, jail: 60000 };
+  a.send({ t: 'pace', x: 1, z: 0 }); // không bị nhốt thì bỏ qua
+  for (let i = 0; i < HEAT.max; i++) room.heat(x);
+  assert.equal(x.pen, null);
+  a.send({ t: 'pace', x: 99, z: -99 });
+  await b.until((c) => c.log.some((m) => m.t === 'pace' && m.id === x.id));
+  assert.deepEqual(x.pen, penClamp(99, -99));
+  assert.deepEqual(toPen(...penPoint(...x.pen)).map((v) => Math.round(v * 100) / 100), x.pen);
+  assert.deepEqual(room.viewFor(room.players[1]).players[0].pen, x.pen);
+  room.free(() => true);
+  assert.equal(room.viewFor(room.players[1]).players[0].pen, null);
+});
+
 test('góc hút thuốc: chỉ khi đang đi dạo, về ghế là dập', async (t) => {
   const { url } = await setup(t);
   const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
@@ -1248,4 +1300,33 @@ test('góc hút thuốc: chỉ khi đang đi dạo, về ghế là dập', async
   await b.until((c) => isIn(c, A).smoke);
   a.send({ t: 'walk', at: null });
   await b.until((c) => !isIn(c, A).smoke);
+});
+
+test('chích điện trúng người cũng tính như ném: nhiều quá thì bị bắt và lên bảng truy nã', async (t) => {
+  const { g, url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await a.until((c) => c.state?.players.length === 2);
+  const room = g.rooms.get(a.code), x = room.players[0];
+  const B = b.state.me;
+  room.times = { ...room.times, jail: 60000, zap: 0 };
+  a.send({ t: 'walk', at: 0, r: WALK_NEAR });
+  await b.until((c) => c.log.some((m) => m.t === 'walk'));
+  for (let i = 0; i < HEAT.max; i++) room.zap(x, 'không có ai'); // chích hụt thì không tính
+  assert.equal(x.jail, 0);
+  x.walk = [.5, WALK_NEAR]; // đứng ngay trước mặt Bình
+  for (let i = 0; i < HEAT.max - 1; i++) room.zap(x, B);
+  assert.equal(x.jail, 0);
+  room.zap(x, B);
+  assert.ok(x.jail);
+  assert.equal(x.walk, null);
+  await b.until((c) => c.state.mugs?.length);
+  const [mug] = b.state.mugs;
+  assert.deepEqual([mug.name, mug.nem, mug.chich, mug.lan, mug.bribed], ['An', 0, HEAT.max, 1, false]);
+  room.book.set(x.id, { id: x.id, name: 'An', bot: false, net: BRIBE, wins: 1, losses: 0, streak: 1 });
+  room.bribe(x);
+  assert.equal(room.mugs[0].bribed, true);
+  for (let i = 0; i < HEAT.max; i++) room.heat(x);
+  assert.deepEqual([room.mugs.length, room.mugs[0].lan, room.mugs[0].nem, room.mugs[0].bribed], [1, 2, HEAT.max, false]);
 });

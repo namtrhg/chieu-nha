@@ -19,7 +19,9 @@ Chơi cùng Wi-Fi: bấm nút "Mời" trong bàn để chép link có địa ch�
 - Mặt emoji: lúc đi dạo có thanh chọn mặt phía trên hàng đồ ném, bấm là thay mặt nhân vật, bấm lại thì về mặt thật, cả bàn đều thấy. Ô “Đội nón” kế bên để đội hoặc cởi nón, mặc định là đầu trần. Ảnh nằm ở `public/masks/`, tên nút ở `MASKS` trong `shared/fun.js`
 - Rớt mạng: giữ ghế 30 giây (đóng hẳn tab thì 5 giây) rồi gỡ khỏi bàn; cùng tab đó quay lại vẫn nhận lại tên và sổ khi bàn còn. Cả bàn cùng rớt thì bàn được giữ 5 phút
 - Đi dạo: ai không ở trong ván thì bấm nút Đi dạo để đứng dậy, đi quanh phòng (W A S D, Space để nhảy; điện thoại có cần gạt), vừa đi vừa ném đồ (E hoặc chạm vào người đó; món đang chọn hiện trên tay nhân vật), lại gần thì đá văng (F), chích điện (R), soi gần (Q), nhảy lên bàn đi vòng vòng (T; người đang trong ván chỉ thấy bóng mờ, chạm xuyên qua được), cả bàn đều thấy. Ván mới bắt đầu vẫn đi tiếp, không bị kéo về; bấm Về ghế thì được chia bài từ ván sau. Chỉ là nhìn từ chỗ khác: máy chủ vẫn không gửi bài úp của ai cho người đi dạo
-- Cảnh sát và chuồng: ném dồn dập thì bị nhắc, ném quá tay thì cảnh sát chích điện rồi dẫn về chuồng. Đang có tiền trong ván thì chơi nốt, hết ván mới bị bắt. Ngồi chuồng thì nghỉ một ván; bàn không đủ người thì hết giờ được thả. Luật nằm ở máy chủ
+- Cảnh sát và chuồng: ném hay chích điện trúng người dồn dập thì bị nhắc, quá tay thì cảnh sát chích điện rồi dẫn về chuồng (chích hụt không tính). Đang có tiền trong ván thì chơi nốt, hết ván mới bị bắt. Ngồi chuồng thì nghỉ một ván; bàn không đủ người thì hết giờ được thả. Trong chuồng vẫn đi lại và nhảy được, cả bàn đều thấy. Luật nằm ở máy chủ
+- Đút lót công an: đang bị bắt mà trong sổ đang lời từ 500k thì bấm nút (hai lần) để được thả ngay. Tiền chuyển sang dòng “Công an” trong sổ nên sổ vẫn cân
+- Bảng truy nã dựng cạnh chuồng: mặt gấu trúc người bị bắt gần nhất, số lần ném và chích, số lần tái phạm, con dấu “Đã đút lót”, tên hai người trước đó
 - Góc hút thuốc: đang đi dạo mà đứng vào góc đó thì tự châm một điếu, cả bàn thấy khói; về ghế hoặc bước ra là dập
 - `public/`: giao diện và cảnh 3D (Three.js)
 

@@ -70,6 +70,7 @@ footer button { pointer-events: auto; }
 #actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
 #actions { width: min(440px, 100%); }
 #actions button { min-height: 52px; flex: 1 1 0; font-size: 16px; }
+#actions button.wide { flex: 1 0 100%; }
 #actions .hint { width: 100%; text-align: center; font-weight: 700; font-size: 17px; text-shadow: 0 1px 6px #000; }
 #actions .invite { width: 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; border-radius: 14px; background: rgb(11 31 36 / .85); border: 1px solid var(--gold-deep); }
 #actions .invite .url { width: 100%; text-align: center; font-weight: 700; overflow-wrap: anywhere; user-select: all; }

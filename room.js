@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { GAMES, NOTES, STAKES, validBet, nextBanker, canCheck, isFull, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS, MAX_PLAYERS } from './shared/rules.js';
 import { botBets, outcome, payout, readDice, total as sumBets, validBets } from './shared/baucua.js';
 import { TienLen, dealSize, suggest } from './shared/tienlen.js';
-import { CELL, EMOTES, GANG, HEAT, KICK_REACH, MASKS, PANDA, SEAT_R, SMOKE, SPICE, SPICE_START, TABLE_FAR, WALK_FAR, WALK_NEAR, ZAP_REACH, botLine, facesAt, kindly, mcLine, pandaHit, pandaResult, punished, seatAngle, smelly, throwsAt, walkAngle } from './shared/fun.js';
+import { CELL, EMOTES, GANG, HEAT, BRIBE, COP, KICK_REACH, MASKS, PANDA, SEAT_R, SMOKE, SPICE, SPICE_START, TABLE_FAR, WALK_FAR, WALK_NEAR, ZAP_REACH, botLine, facesAt, kindly, mcLine, pandaHit, pandaResult, punished, seatAngle, smelly, throwsAt, walkAngle, penClamp, penPoint } from './shared/fun.js';
 
 const HISTORY = 200;
 // Tên máy kèm ngoại hình tương ứng trong public/avatars.js
@@ -59,6 +59,7 @@ export class Room {
     this.faces = {}; // tâm trạng -> mặt gấu trúc vừa dùng
     this.gone = new Map(); // người bị gỡ vì mất kết nối: token -> { id, token, name, look }, để nhận lại đúng sổ
     this.book = new Map(); // sổ: id -> { id, name, bot, net, wins, losses }, giữ cả người đã rời bàn
+    this.mugs = []; this.arrests = new Map(); // bảng truy nã, và mỗi người đã vào chuồng mấy lần
     this.history = [];     // [{ n, game, banker, deltas: { id: số tiền } }]
   }
 
@@ -88,7 +89,7 @@ export class Room {
     if (used.has(look)) look = [...Array(MAX_PLAYERS).keys()].find((i) => !used.has(i));
     const p = {
       id, token, name, ws, bot, look,
-      left: false, graceTimer: null, lostAt: 0, sat: 0, place: 9, tossed: 0, throws: [], wanted: false, jail, smoke: false, smoked: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, kicked: 0, zapped: 0, faced: 0, punish: null, mask: null, hat: false, hold: null, walk: null, ...this.blank(),
+      left: false, graceTimer: null, lostAt: 0, sat: 0, place: 9, tossed: 0, throws: [], wanted: false, jail, smoke: false, smoked: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, kicked: 0, zapped: 0, faced: 0, crime: null, punish: null, mask: null, hat: false, hold: null, walk: null, pen: null, ...this.blank(),
     };
     this.players.push(p);
     this.broadcast();
@@ -721,16 +722,27 @@ export class Room {
   }
 
   // ---------- cảnh sát ----------
-  /** Đếm số món vừa ném: gần quá tay thì nhắc, quá thì bắt. Đang có tiền trong ván thì được chơi nốt, vì sổ ghi tiền thật. */
-  heat(p) {
+  /** Treo lên bảng truy nã: người mới bị bắt nằm đầu, giữ ba người gần nhất. Mặt do máy chủ chọn nên máy nào cũng như nhau. */
+  post(p) {
+    const lan = (this.arrests.get(p.id) || 0) + 1;
+    this.arrests.set(p.id, lan);
+    const pic = ['khoc', 'chui', 'lay', 'hettien'][randomInt(4)];
+    this.mugs = [{ id: p.id, name: p.name, pic, lan, ...(p.crime || { nem: 0, chich: 0 }), bribed: false }, ...this.mugs.filter((m) => m.id !== p.id)].slice(0, 3);
+    p.crime = null;
+  }
+
+  /** Đếm số lần vừa ném đồ hay chích điện trúng người: gần quá tay thì nhắc, quá thì bắt. Đang có tiền trong ván thì được chơi nốt, vì sổ ghi tiền thật. */
+  heat(p, zap = false) {
     const now = Date.now();
-    p.throws = [...p.throws.filter((at) => now - at < this.times.heat), now];
-    if (p.throws.length === HEAT.warn) return this.send(p, { t: 'notice', text: 'Cảnh sát đang nhìn bạn, ném bớt tay lại', fx: 'whistle' });
+    p.throws = [...p.throws.filter((x) => now - x.at < this.times.heat), { at: now, zap }];
+    if (p.throws.length === HEAT.warn) return this.send(p, { t: 'notice', text: 'Cảnh sát đang nhìn bạn, quậy bớt lại', fx: 'whistle' });
     if (p.throws.length < HEAT.max) return;
+    const chich = p.throws.filter((x) => x.zap).length;
+    p.crime = { nem: p.throws.length - chich, chich };
     p.throws = [];
     if (p.inRound && !(this.phase === 'betting' && !p.bet && p.id !== this.bankerId)) {
       p.wanted = true;
-      this.notice(`${p.name} ném quá tay! Hết ván này cảnh sát đưa về chuồng`, 'whistle');
+      this.notice(`${p.name} quậy quá tay! Hết ván này cảnh sát đưa về chuồng`, 'whistle');
       return this.broadcast();
     }
     this.arrest(p);
@@ -739,11 +751,36 @@ export class Room {
   /** Chích điện rồi dẫn về chuồng: nghỉ ván đang chơi, hoặc ván kế tiếp nếu ván này đã xong. */
   arrest(p) {
     const now = ['betting', ...DEALT].includes(this.phase); // còn được chơi thì ván này là ván phải nghỉ
-    Object.assign(p, { wanted: false, walk: null, smoke: false, throws: [], jail: now ? this.round : this.round + 1 });
+    Object.assign(p, { wanted: false, walk: null, pen: null, smoke: false, throws: [], jail: now ? this.round : this.round + 1 });
+    this.post(p);
     for (const x of this.players) this.send(x, { t: 'arrest', id: p.id });
-    this.notice(`${p.name} ném quá tay, cảnh sát tới bắt!`);
+    this.notice(`${p.name} quậy quá tay, cảnh sát tới bắt!`);
     if (this.phase === 'waiting') this.parole();
     else if (p.inRound && this.phase === 'betting') return this.skip(p);
+    this.broadcast();
+  }
+
+  /** Đang ngồi chuồng hay đang bị canh thì ai đang lời đủ được đút lót cho qua. */
+  bribe(p) {
+    if (!p.jail && !p.wanted) return;
+    const row = this.book.get(p.id);
+    if (!row || row.net < BRIBE) return this.send(p, { t: 'notice', text: 'Phải đang lời từ 500k trong sổ mới đủ tiền đút lót' });
+    const cop = this.book.get(COP) || { id: COP, name: 'Công an', bot: true, net: 0, wins: 0, losses: 0, streak: 0 };
+    row.net -= BRIBE;
+    cop.net += BRIBE;
+    this.book.set(COP, cop);
+    this.history.push({ n: this.round, bribe: p.id, deltas: { [p.id]: -BRIBE, [COP]: BRIBE } });
+    if (this.history.length > HISTORY) this.history.shift();
+    const jailed = !!p.jail;
+    Object.assign(p, { jail: 0, wanted: false, throws: [] });
+    const mug = jailed && this.mugs.find((m) => m.id === p.id);
+    if (mug) mug.bribed = true; // bảng truy nã đóng dấu cho cả bàn biết
+    this.notice(`${p.name} dúi công an 500k, ${jailed ? 'được thả ngay' : 'cảnh sát làm ngơ'}`, jailed ? 'gate' : 'chip');
+    this.sendBook();
+    if (jailed && this.phase === 'waiting') {
+      this.parole();
+      if (this.stuck) return this.newRound();
+    }
     this.broadcast();
   }
 
@@ -827,8 +864,16 @@ export class Room {
     if (!to && p.smoke) { p.smoke = false; this.broadcast(); }
     for (const x of this.players) if (x !== p) this.send(x, { t: 'walk', id: p.id, to });
   }
+  /** Đi lại trong chuồng: chỉ người đang bị nhốt, chỗ đứng luôn bị ép vào trong song. */
+  pace(p, x, z) {
+    if (!p.jail || !Number.isFinite(x) || !Number.isFinite(z)) return;
+    const pen = penClamp(x, z).map((v) => Math.round(v * 100) / 100);
+    if (String(p.pen) === String(pen)) return;
+    p.pen = pen;
+    for (const q of this.players) if (q !== p) this.send(q, { t: 'pace', id: p.id, pen });
+  }
   jump(p) {
-    if (!p.walk || Date.now() - p.jumped < this.times.jump) return;
+    if ((!p.walk && !p.jail) || Date.now() - p.jumped < this.times.jump) return;
     p.jumped = Date.now();
     for (const x of this.players) if (x !== p) this.send(x, { t: 'jump', id: p.id });
   }
@@ -853,6 +898,7 @@ export class Room {
     const hit = !!q && this.gap(p, q) <= ZAP_REACH + 1.4;
     const panda = hit ? this.react(q, 'giat') : this.react(p, 'hetpin');
     for (const x of this.players) this.send(x, { t: 'zap', from: p.id, to: hit ? q.id : null, panda });
+    if (hit && !p.bot) this.heat(p, true); // chích trúng cũng tính như ném; chích hụt thì thôi
     if (!hit || !q.bot) return;
     this.botSay(q, 'zap', .8);
     if (randomInt(100) < 45) this.forFun(q, () => this.toss(q, p.id, this.revenge()));
@@ -861,7 +907,7 @@ export class Room {
   gap(p, q) {
     const n = this.players.length, i = (this.players.indexOf(q) - this.players.indexOf(p) + n) % n;
     const [ra, a] = [p.walk[1], walkAngle(0, p.walk[0], n)];
-    const spot = q.jail ? CELL : q.smoke && SMOKE; // hai góc này đứng đúng một chỗ trên mọi máy
+    const spot = q.jail ? (q.pen ? penPoint(...q.pen) : CELL) : q.smoke && SMOKE; // hai góc này đứng đúng một chỗ trên mọi máy
     const [rb, b] = spot ? [Math.hypot(...spot), Math.atan2(...spot)] : q.walk ? [q.walk[1], walkAngle(i, q.walk[0], n)] : [SEAT_R, seatAngle(i, n)];
     return Math.sqrt(ra * ra + rb * rb - 2 * ra * rb * Math.cos(a - b));
   }
@@ -908,12 +954,12 @@ export class Room {
       t: 'state', code: this.code, game: this.game, nextGame: this.nextGame, phase: this.phase, round: this.round,
       left: Math.max(0, this.deadline - Date.now()), total: this.total, soon: !!this.soon,
       stake: this.stake, nextStake: this.nextStake, spice: this.spice,
-      tl: this.tl && this.viewTienLen(), dice: this.dice,
+      tl: this.tl && this.viewTienLen(), dice: this.dice, mugs: this.mugs,
       bankerId: this.bankerId, nextBankerId: this.phase === 'result' && this.rules.role ? this.nextBankerId : null,
       hostId: this.host?.id, me: me.id,
       players: this.players.map((p) => ({
         id: p.id, name: p.name, bot: p.bot, look: p.look, bet: p.bet, bets: p.bets, doors: p.doors, net: this.book.get(p.id)?.net ?? 0, streak: this.book.get(p.id)?.streak ?? 0,
-        inRound: p.inRound, delta: p.delta, left: p.left, punish: p.punish, mask: p.mask, hat: p.hat, hold: p.hold, walk: p.walk, jail: !!p.jail, wanted: p.wanted, smoke: p.smoke, online: p.bot || !!p.ws,
+        inRound: p.inRound, delta: p.delta, left: p.left, punish: p.punish, mask: p.mask, hat: p.hat, hold: p.hold, walk: p.walk, jail: !!p.jail, pen: p.jail ? p.pen : null, wanted: p.wanted, smoke: p.smoke, online: p.bot || !!p.ws,
         hands: (p.hands || []).map((h) => ({
           shown: h.shown, done: h.done, checked: h.checked, against: h.against, delta: h.delta, count: h.cards.length,
           cards: h.shown || p === me ? h.cards : null,

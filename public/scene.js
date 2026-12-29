@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GAMES, NOTES } from '/shared/rules.js';
-import { KICK_REACH, SEAT_R, SMOKE, SMOKE_R, TABLE_FAR, WALK_FAR, WALK_NEAR, ZAP_REACH, kindly, seatAngle, walkAngle } from '/shared/fun.js';
+import { CELL, KICK_REACH, penClamp, penPoint, toPen, SEAT_R, SMOKE, SMOKE_R, TABLE_FAR, WALK_FAR, WALK_NEAR, ZAP_REACH, kindly, seatAngle, walkAngle } from '/shared/fun.js';
 import { dealSize } from '/shared/tienlen.js';
 import { faceTexture, backTexture, drumTexture, floorTexture, glowTexture, noteTexture } from './textures.js';
 import { DRAW, RELEASE, SHOCK, makeAvatar } from './avatars.js';
@@ -9,6 +9,7 @@ import { makeProp, makeArcs, makeBits, HITS } from './props.js';
 import { titles } from '/shared/fun.js';
 import { makeBauCua } from './baucua.js';
 import { SOLID, cellSpot, makeCorners } from './corner.js';
+import { DECOR_SOLID, makeDecor } from './decor.js';
 
 const CW = .62, CH = .868;          // kích thước lá bài
 const TABLE_R = 3.4;
@@ -97,6 +98,9 @@ const lanterns = [];
     lanterns.push(g);
   });
 }
+
+const decor = makeDecor({ scene, calm, glow: glowTexture() });
+const WALLS = [...SOLID, ...DECOR_SOLID]; // đi dạo phải vòng qua mấy thứ này
 
 // cánh đào rơi
 const PETALS = calm ? 0 : 70;
@@ -354,6 +358,19 @@ export function stroll(id, to) {
   const seat = seats.get(id);
   if (seat) seat.walk = to;
 }
+/** Người khác đi lại trong chuồng. */
+export function pace(id, pen) {
+  const seat = seats.get(id);
+  if (seat) seat.pen = pen;
+}
+/** Chỗ mình đứng trong chuồng để gửi cho cả bàn; null là chưa nhúc nhích hay không ở trong đó. */
+export const penSpot = () => (roam?.caged && roam.moved ? toPen(roam.x, roam.z) : null);
+/** Người bị nhốt đứng đâu: chỗ tự đi tới, chưa đi đâu thì chỗ được xếp. */
+function caged(seat) {
+  if (!seat.pen) return cellSpot(seat.spot || 0);
+  const [x, z] = penPoint(...seat.pen);
+  return { a: Math.atan2(x, z), r: Math.hypot(x, z) };
+}
 /** Đổi món cầm trên tay; chỉ thấy lúc người đó đang đi dạo. */
 export function carry(id, kind) {
   const seat = seats.get(id);
@@ -362,7 +379,7 @@ export function carry(id, kind) {
   seat.avatar?.hold(kind);
 }
 function bump(x, z) {
-  for (const [cx, cz, rad] of SOLID) {
+  for (const [cx, cz, rad] of WALLS) {
     const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz);
     if (d < rad && d > 1e-4) { const k = rad / d; x = cx + dx * k; z = cz + dz * k; }
     else if (d <= 1e-4) { x = cx + rad; z = cz; }
@@ -371,11 +388,10 @@ function bump(x, z) {
 }
 function stepRoam(dt) {
   const seat = seats.get(meId);
-  if (seat?.jail) {
-    const goal = cellSpot(seat.spot || 0);
-    roam.x = Math.sin(goal.a) * goal.r; roam.z = Math.cos(goal.a) * goal.r;
-    roam.vx = roam.vz = roam.px = roam.pz = 0; roam.top = false;
-    return;
+  if (seat?.jail) return stepPen(seat, dt);
+  if (roam.caged) { // vừa được thả: đứng ngay trước cửa chuồng
+    const r = Math.hypot(...CELL), k = (r - 3.3) / r;
+    Object.assign(roam, { caged: false, x: CELL[0] * k, z: CELL[1] * k });
   }
   if (corners?.held(meId) || clock < stunned) { roam.vx = roam.vz = 0; }
   const s = Math.sin(roam.yaw), c = Math.cos(roam.yaw), k = 1 - Math.exp(-dt * 12), pace = (corners?.held(meId) || clock < stunned) ? 0 : PACE; // đang bị giật thì chân cứng đơ
@@ -389,10 +405,26 @@ function stepRoam(dt) {
   if (!roam.top) [roam.x, roam.z] = bump(roam.x, roam.z);
   roam.yaw += roam.right * dt * .62; // đi ngang thì ống kính vòng theo, bàn luôn nằm trong khung
 }
+/** Trong chuồng: tới nơi rồi thì đi tự do, đụng song thì dừng. Ống kính đứng yên cho dễ lái. */
+function stepPen(seat, dt) {
+  if (!roam.caged) { // vừa vào thì nhìn từ phía cửa
+    const goal = caged(seat);
+    Object.assign(roam, { caged: true, moved: false, x: Math.sin(goal.a) * goal.r, z: Math.cos(goal.a) * goal.r, yaw: Math.atan2(-CELL[0], -CELL[1]) + .3 });
+  }
+  roam.px = roam.pz = 0; roam.top = false;
+  const here = Math.hypot(Math.sin(seat.a) * seat.r - roam.x, Math.cos(seat.a) * seat.r - roam.z) < .4; // còn đang bị dẫn tới thì chưa lái được
+  const pace = here && !corners?.held(meId) && clock >= stunned ? PACE * .7 : 0;
+  const s = Math.sin(roam.yaw), c = Math.cos(roam.yaw), k = 1 - Math.exp(-dt * 12);
+  roam.vx += ((c * roam.right - s * roam.ahead) * pace - roam.vx) * k;
+  roam.vz += ((-s * roam.right - c * roam.ahead) * pace - roam.vz) * k;
+  if (!pace) { roam.vx = roam.vz = 0; return; }
+  if (roam.right || roam.ahead) roam.moved = true;
+  [roam.x, roam.z] = penPoint(...penClamp(...toPen(roam.x + roam.vx * dt, roam.z + roam.vz * dt)));
+}
 /** Đưa nhân vật tới chỗ mới; người khác thì bước dần, vòng quanh bàn chứ không đi xuyên. */
 function moveSeat(id, seat, dt) {
   const x0 = Math.sin(seat.a) * seat.r, z0 = Math.cos(seat.a) * seat.r;
-  const locked = seat.jail ? cellSpot(seat.spot || 0) : null;
+  const locked = !seat.jail ? null : id === meId && roam?.caged ? { a: Math.atan2(roam.x, roam.z), r: Math.hypot(roam.x, roam.z) } : caged(seat);
   const up = !!locked || seat.walk != null || id === meId;
   const top = id === meId ? !!roam?.top : up && !locked && seat.walk?.[1] <= TABLE_FAR;
   if (top !== seat.top) { seat.top = top; seat.vault = { at: clock, x: x0, z: z0, y: seat.y }; }
@@ -454,7 +486,7 @@ function findAim() {
 function updateAim() {
   aim = findAim();
   const seat = seats.get(aim);
-  aimRing.visible = !!seat && !roam.at;
+  aimRing.visible = !!seat && !roam.at && !seats.get(meId)?.jail;
   if (!aimRing.visible) return;
   aimRing.position.x = Math.sin(seat.a) * seat.r; aimRing.position.z = Math.cos(seat.a) * seat.r;
   aimRing.scale.setScalar(calm ? 1 : 1 + Math.sin(clock * 6) * .06);
@@ -670,6 +702,7 @@ export function sync(s) {
   game = s.game;
   playing = !['waiting', 'result'].includes(s.phase);
   corners ??= makeCorners({ scene, calm, sound: (name, id) => hooks.sound(name, id ? panOf(id) : 0), burst: (at, colors, n) => { if (!calm) bits.burst(at, colors, n); } });
+  corners.mugs(s.mugs);
   const tienlen = game === 'tienlen';
   const angles = layoutAngles(s.players);
   ringAngles = ring.map((id) => angles.get(id));
@@ -679,7 +712,7 @@ export function sync(s) {
   for (const p of s.players) {
     let seat = seats.get(p.id);
     if (!seat) {
-      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look), look: p.look, title: null, mask: null, hat: false, hold: null, walk: null, jail: false, smoke: false, spot: 0, puffing: false, r: SEAT_R, y: FLOOR, top: false, vault: null, jumpAt: -9 };
+      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look), look: p.look, title: null, mask: null, hat: false, hold: null, walk: null, pen: null, jail: false, smoke: false, spot: 0, puffing: false, r: SEAT_R, y: FLOOR, top: false, vault: null, jumpAt: -9 };
       seat.a = p.walk == null ? seat.angle : toAngle(p.id, p.walk[0]);
       seat.face = seat.a;
       if (p.walk != null) { seat.r = p.walk[1]; seat.top = seat.r <= TABLE_FAR; if (seat.top) seat.y = 0; }
@@ -688,7 +721,7 @@ export function sync(s) {
       seats.set(p.id, seat);
     }
     seat.to = angles.get(p.id);
-    seat.walk = p.walk; seat.gone = p.left; seat.jail = !!p.jail; seat.smoke = !!p.smoke; seat.puffing = !!p.smoke;
+    seat.walk = p.walk; seat.gone = p.left; seat.jail = !!p.jail; if (p.id !== meId || !roam?.caged) seat.pen = p.pen; seat.smoke = !!p.smoke; seat.puffing = !!p.smoke;
     seat.avatar?.fry(!!p.jail);
     seat.avatar?.smoke(!!p.smoke);
     if (seat.mask !== p.mask) { seat.mask = p.mask; seat.avatar?.setMask(p.mask); }
@@ -1187,6 +1220,15 @@ export function faceUp() {
 const dummy = new THREE.Object3D();
 let last = performance.now();
 let slow = 0;
+/** Chuồng cao: nó nằm chắn giữa ống kính và chỗ đang nhìn thì ống kính ngóc lên nhìn qua nóc. */
+function clearCell(cam, to) {
+  const dx = cam.x - to.x, dz = cam.z - to.z, ex = to.x - CELL[0], ez = to.z - CELL[1];
+  const a = dx * dx + dz * dz, b = 2 * (ex * dx + ez * dz), q = b * b - 4 * a * (ex * ex + ez * ez - 2.7 ** 2);
+  if (!(q > 0)) return;
+  const near = (-b - Math.sqrt(q)) / (2 * a), far = (-b + Math.sqrt(q)) / (2 * a); // phần đoạn thẳng đi qua chuồng, tính từ chỗ đang nhìn
+  if (far > 0 && near < 1) cam.y = Math.max(cam.y, Math.min(12, to.y + (3.4 - to.y) / Math.max(.25, near)));
+}
+
 export function start(onFrame) {
   renderer.setAnimationLoop((now) => {
     const dt = Math.min(.25, (now - last) / 1000);
@@ -1221,11 +1263,16 @@ export function start(onFrame) {
         const q = seats.get(closeUp.to), at = polar(q.a, q.r, Math.max(q.y, seats.get(meId).y)), away = Math.atan2(roam.x - at.x, roam.z - at.z);
         lookTo.set((roam.x + at.x) / 2, at.y + (wide ? .55 : .1), (roam.z + at.z) / 2);
         camTo.copy(lookTo).add(polar(away + 1.05, wide ? 5.6 : 8, 2.3));
+      } else if (roam && seats.get(meId)?.jail) { // trong chuồng: nhìn từ trên cao xuống, khỏi vướng biển và song
+        const d = wide ? 11 : 15.5, up = .95 + roam.tilt * .4;
+        lookTo.set(CELL[0], wide ? -.2 : -.9, CELL[1]);
+        camTo.copy(lookTo).add(polar(yaw, Math.cos(up) * d, Math.sin(up) * d));
       } else if (roam) { // theo sau lưng nhân vật của mình
         const d = wide ? 7.8 : 10.5, up = .16 + roam.tilt * .95;
         lookTo.set(roam.x, roam.top ? 1.05 : .3, roam.z).add(polar(yaw, wide ? -2 : -1.2));
         camTo.copy(lookTo).add(polar(yaw, Math.cos(up) * d, Math.sin(up) * d));
       }
+      if (roam && !who && !seats.get(meId)?.jail) clearCell(camTo, lookTo);
       if (yaw && !roam) { camTo.applyAxisAngle(Y, yaw); lookTo.applyAxisAngle(Y, yaw); }
     }
     const k = 1 - Math.exp(-dt * (roam && !roam.at ? 7 : 3));
@@ -1252,7 +1299,8 @@ export function start(onFrame) {
         seat.avatar.update(clock);
       }
     }
-    corners?.update(dt, clock, seats);
+    const near = mode === 'game' && (roam || yaw) ? Math.hypot(camera.position.x, camera.position.z) : 0; // ống kính đang đi vòng quanh thì cách tâm bàn chừng này
+    corners?.update(dt, clock, seats, camera, near);
     const boss = seats.get(marker.userData.id);
     if (boss) {
       markerTo.copy(polar(boss.angle, game === 'tienlen' || game === 'baucua' ? 3.08 : 1.55, .03));
@@ -1275,7 +1323,7 @@ export function start(onFrame) {
       f.m.visible = f.t > 0;
       if (f.t > 0) { f.m.position.lerpVectors(f.a, f.b, f.t); f.m.position.y += Math.sin(f.t * Math.PI) * .9; f.m.rotation.set(Math.sin(f.t * Math.PI) * .9, f.t * 5, 0); }
     }
-    const near = mode === 'game' && (roam || yaw) ? Math.hypot(camera.position.x, camera.position.z) : 0;
+    decor.update(clock, camera, near);
     lanterns.forEach((l, i) => {
       if (!calm) l.rotation.z = Math.sin(clock * .8 + i) * .05;
       // đi dạo ngang qua đèn lồng thì đèn thu lại cho khỏi che bàn

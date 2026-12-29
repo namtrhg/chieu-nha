@@ -212,6 +212,8 @@ export function createGame({ times = {} } = {}) {
         case 'hold': return room.hold(player, m.item);
         case 'walk': return room.walk(player, m.at, m.r, m.top);
         case 'smoke': return room.puff(player, m.on);
+        case 'bribe': return room.bribe(player);
+        case 'pace': return room.pace(player, m.x, m.z);
         case 'jump': return room.jump(player);
         case 'kick': return room.kick(player, m.id);
         case 'zap': return room.zap(player, m.id);

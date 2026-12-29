@@ -2,7 +2,7 @@ import * as view from './scene.js';
 import * as sound from './sound.js';
 import { maskIcon } from './textures.js';
 import { around, beside, fit, pickSpot, rect } from './spot.js';
-import { EMOTES, MASKS, PANDA, PUNISH, SPICE, THROWS, chatSound, handSound, moveSounds, quickAt, quip, resultSound, throwsAt, titles } from '/shared/fun.js';
+import { BRIBE, COP, EMOTES, MASKS, PANDA, PUNISH, SPICE, THROWS, chatSound, handSound, moveSounds, quickAt, quip, resultSound, throwsAt, titles } from '/shared/fun.js';
 import { GAMES, NOTES, STAKES, MAX_BET, MAX_CARDS, MAX_DOORS, MAX_PLAYERS, PLAYER_MIN, DEALER_MIN, canCheck, isFull, rankOf, suitOf } from '/shared/rules.js';
 import { FACES, total as sumBets, validBets } from '/shared/baucua.js';
 import { faceUrl } from './baucua.js';
@@ -118,6 +118,7 @@ function receive(m) {
   else if (m.t === 'gang') view.gang(m.to, m.item);
   else if (m.t === 'emote') onEmote(m);
   else if (m.t === 'walk') onWalk(m);
+  else if (m.t === 'pace') view.pace(m.id, m.pen);
   else if (m.t === 'hold') onHold(m);
   else if (m.t === 'jump') view.jump(m.id);
   else if (m.t === 'zap') { view.zap(m.from, m.to, m.panda); if (!m.to) panda(m.from, m.panda); }
@@ -349,7 +350,7 @@ function act(msg) {
 function statusText() {
   const s = state, m = me(), boss = s.bankerId === s.me, banker = nameOf(s.bankerId);
   const aimed = s.phase === 'waiting' && view.roaming() && !m.jail && s.players.find((p) => p.id === view.aiming());
-  if (m.jail) return 'Bạn đang ngồi chuồng, chờ được thả';
+  if (m.jail) return matchMedia('(hover: hover) and (pointer: fine)').matches ? 'Bạn đang ngồi chuồng: W A S D đi lại, Space nhảy' : 'Bạn đang ngồi chuồng';
   if (m.wanted) return 'Cảnh sát đang canh bạn, hết ván sẽ bị bắt';
   if (aimed) return `Đang nhắm ${aimed.name}${view.canKick() ? ', đá hay chích được rồi!' : view.canZap() ? ', chích được rồi!' : ', lại gần để đá, chích'}`;
   if (s.phase === 'waiting' && view.roaming()) return matchMedia('(hover: hover) and (pointer: fine)').matches ? 'W A S D để đi, T lên bàn, bấm một người để ném, lại gần để đá, chích' : 'Chạm một người để ném, lại gần để đá, chích';
@@ -472,10 +473,22 @@ let roamSent = null, roamAt = 0; // chỗ đứng đã báo cho cả bàn, và l
 /** Báo chỗ đứng cho cả bàn, nhiều nhất 5 lần một giây. */
 function tellRoam() {
   tellHold();
+  tellPen();
   const at = canRoam() ? view.roamSpot() : null, now = performance.now();
   if (now - roamAt < 200 || at === roamSent || (at && roamSent && Math.abs(at[0] - roamSent[0]) < .001 && Math.abs(at[1] - roamSent[1]) < .03)) return; // lên hay xuống bàn thì khoảng cách đổi nhiều nên luôn được báo
   roamAt = now; roamSent = at;
   send(at ? { t: 'walk', at: at[0], r: at[1], top: view.onTop() } : { t: 'walk', at: null });
+}
+let penSent = '';
+/** Trong chuồng đi tới đâu thì báo cho cả bàn, cũng nhiều nhất 5 lần một giây. */
+function tellPen() {
+  const at = view.penSpot(), now = performance.now();
+  if (!at) { penSent = ''; return; }
+  if (now - roamAt < 200) return;
+  const [x, z] = at.map((v) => Math.round(v * 100) / 100), next = `${x},${z}`;
+  if (next === penSent) return;
+  roamAt = now; penSent = next;
+  send({ t: 'pace', x, z });
 }
 let smoked = false;
 function tellSmoke() {
@@ -568,7 +581,7 @@ function paintTray(box, kind) {
     if (b.dataset.kind === kind && box.isConnected) box.scrollLeft = b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2;
   }
 }
-const paintBag = () => paintTray(bagBox, holding);
+const paintBag = () => { if (bagBox) paintTray(bagBox, holding); };
 /** Một hàng nút hình, trượt ngang được. list: [[khoá, tên, canvas]] */
 function tray(label, list, pick) {
   const box = el('div', 'bag');
@@ -608,6 +621,7 @@ function maskRow() {
 const maskKey = () => `${me().mask}|${me().hat}`;
 let maskPainted = ''; // mặt và nón đang tô trên thanh
 function paintMasks() {
+  if (!maskBox) return; // trong chuồng không có hàng mặt, mà có thể chưa đi dạo lần nào
   maskPainted = maskKey();
   paintTray(maskBox, me().mask);
   hatBox.checked = me().hat;
@@ -640,7 +654,7 @@ function personCard(p) {
   return { card: p.name, net: p.net, facts };
 }
 function roamItems(items, btn) {
-  if (me().jail) return items.push({ hint: 'Ngồi yên trong chuồng, hết giờ thì được thả' });
+  if (me().jail) return items.push({ hint: 'Ngồi chờ thì ván sau được thả' }, { steer: 'pen' });
   const p = state.players.find((q) => q.id === view.inspecting());
   items.push({ masks: true }, { bag: throwsAt(state.spice) });
   if (!p) return items.push({ steer: true });
@@ -649,8 +663,27 @@ function roamItems(items, btn) {
   if (state.players.length > 2) btn('Người kế', () => view.inspect(nextPerson(p.id)));
   btn('Ném', () => throwHeld(p.id), { primary: true, off: p.left });
 }
+/** Ngồi chuồng hay đang bị canh: đang lời đủ thì dúi tiền được. Sổ ghi tiền thật nên phải bấm hai lần. */
+let bribeSure = 0, bribeAsked = 0;
+function bribeItems(items, btn) {
+  const rich = me().net >= BRIBE, sure = performance.now() < bribeSure;
+  if (!rich) items.push({ hint: `Đang lời từ ${short(BRIBE)} mới đút lót được` });
+  btn(sure ? `Bấm lần nữa để mất ${short(BRIBE)}` : `Đút lót công an ${short(BRIBE)}`, () => {
+    const now = performance.now();
+    if (now >= bribeSure) {
+      bribeSure = now + 4000; bribeAsked = now;
+      setTimeout(() => { if (state) renderHud(); }, 4050);
+    } else {
+      if (now - bribeAsked < 500) return; // chạm đúp không tính
+      bribeSure = 0;
+      send({ t: 'bribe' });
+    }
+    renderHud();
+  }, { off: !rich, wide: true, primary: sure });
+}
 /** Cần gạt và cụm nút; actionKey không đổi khi đang đi nên ngón tay đang giữ không bị hụt. */
-function steerPad() {
+/** caged: trong chuồng thì chỉ còn đi và nhảy. */
+function steerPad(caged) {
   const pad = el('div', 'stick'), knob = el('i'), acts = el('div', 'acts');
   pad.append(knob);
   pad.setAttribute('role', 'img');
@@ -670,7 +703,7 @@ function steerPad() {
   pad.onpointermove = move;
   pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = stop;
   pad.oncontextmenu = acts.oncontextmenu = (e) => e.preventDefault(); // giữ lâu trên điện thoại
-  for (const [cls, text, key, fn] of [['throw primary', 'Ném', 'E', () => throwHeld()], ['kick', 'Đá', 'F', kick], ['zap', 'Chích', 'R', zap], ['mount', 'Lên bàn', 'T', view.mount], ['jump', 'Nhảy', '', hopUp], ['look', 'Soi', 'Q', look]]) {
+  for (const [cls, text, key, fn] of [['throw primary', 'Ném', 'E', () => throwHeld()], ['kick', 'Đá', 'F', kick], ['zap', 'Chích', 'R', zap], ['mount', 'Lên bàn', 'T', view.mount], ['jump', 'Nhảy', '', hopUp], ['look', 'Soi', 'Q', look]].filter(([cls]) => !caged || cls === 'jump')) {
     const b = el('button', cls, text);
     b.type = 'button';
     if (key) b.append(el('kbd', '', key));
@@ -741,7 +774,7 @@ function renderHud() {
 
   const locked = pending !== '' && pending === lockKey();
   const items = []; // { hint } | { sum } | { notes } | { text, fn, primary, off }
-  const btn = (text, fn, o = {}) => items.push({ text, fn, primary: !!o.primary, off: !!o.off || locked });
+  const btn = (text, fn, o = {}) => items.push({ text, fn, primary: !!o.primary, off: !!o.off || locked, wide: !!o.wide });
   const cur = m.hands[focus];
   const open = !!cur && handOpen(cur, focus); // đã lật hết bài của cửa đang cầm
   const hand = open && GAMES[s.game].evaluate && s.game !== 'tienlen' ? GAMES[s.game].evaluate(cur.cards) : null;
@@ -820,6 +853,8 @@ function renderHud() {
     items.push({ hint: `${cur.label}${cur.against ? `, cái ${cur.against}` : ''}: ${cur.delta ? signedFull(cur.delta) : 'hoà'}` });
   }
 
+  if (m.jail || m.wanted) bribeItems(items, btn);
+
   // chỉ dựng lại khi thật sự đổi, để ngón tay đang chạm không bị mất nút
   const key = roam ? `roam${JSON.stringify(items)}` : `${s.round}${s.phase}${JSON.stringify(items)}${s.game}${[...selected]}|${s.tl?.trick?.cards}`;
   if (key === actionKey) { if (roam && maskKey() !== maskPainted) paintMasks(); return; }
@@ -828,7 +863,7 @@ function renderHud() {
   $('actions').replaceChildren(...items.flatMap((it) => {
     if (it.masks) return maskRow();
     if (it.bag) return bag(it.bag);
-    if (it.steer) return steerPad();
+    if (it.steer) return steerPad(it.steer === 'pen');
     if (it.card) {
       const box = el('div', 'card'), name = el('b', '', `${it.card} `), facts = el('div');
       name.append(el('span', `coin ${tone(it.net)}`, signedShort(it.net)));
@@ -864,7 +899,7 @@ function renderHud() {
       }
       return g;
     }
-    const b = el('button', it.primary ? 'primary' : '', it.text);
+    const b = el('button', [it.primary && 'primary', it.wide && 'wide'].filter(Boolean).join(' '), it.text);
     b.disabled = it.off;
     b.onclick = it.fn;
     return b;
@@ -885,7 +920,7 @@ function renderBook() {
   const cells = (tag, list) => { const tr = el('tr'); list.forEach(([t, c]) => tr.append(el(tag, c, t))); return tr; };
   const table = el('table', 'score');
   table.append(cells('th', [['Người chơi'], ['Thắng'], ['Thua'], ['Lời / lỗ']]));
-  for (const r of rows) table.append(cells('td', [[r.id === state.me ? `${r.name} (bạn)` : r.name], [r.wins], [r.losses], [r.net ? signedFull(r.net) : '0đ', tone(r.net)]]));
+  for (const r of rows) table.append(cells('td', [[r.id === state.me ? `${r.name} (bạn)` : r.name], [r.id === COP ? '' : r.wins], [r.id === COP ? '' : r.losses], [r.net ? signedFull(r.net) : '0đ', tone(r.net)]]));
   const names = Object.fromEntries(book.rows.map((r) => [r.id, r.name]));
   const list = el('ul', 'rounds');
   for (const h of [...book.history].reverse()) {
@@ -895,7 +930,8 @@ function renderBook() {
       one.append(el('b', tone(d), d ? signedShort(d) : 'hoà'));
       line.append(one);
     }
-    li.append(el('small', '', `Ván ${h.n}, ${GAMES[h.game].name}, ${h.banker ? `${names[h.banker] ?? ''} ${h.game === 'bacay' ? 'cầm chương' : 'làm cái'}` : `mức ${short(h.stake)}`}`), line);
+    const what = h.bribe ? 'Đút lót công an' : `Ván ${h.n}, ${GAMES[h.game].name}, ${h.banker ? `${names[h.banker] ?? ''} ${h.game === 'bacay' ? 'cầm chương' : 'làm cái'}` : `mức ${short(h.stake)}`}`;
+    li.append(el('small', '', what), line);
     list.append(li);
   }
   body.replaceChildren(table, el('h3', '', 'Từng ván'), list);
@@ -983,11 +1019,14 @@ function renderTags() {
     t.key = key;
     t.top = 0; // đo lại ở khung hình sau
     t.box.replaceChildren(el('div', 'name', p.name));
-    const line = el('div');
-    line.append(el('span', `coin ${tone(p.net)}`, signedShort(p.net)));
-    if (boss) line.append(' ', el('span', 'role', role()));
-    t.box.append(line);
-    if (title) t.box.append(el('div', `badge ${title[1]}`, title[0]));
+    t.jail = p.jail; // nhãn người trong chuồng treo dưới chân, gọn, để khỏi che biển và mặt
+    if (!p.jail) {
+      const line = el('div');
+      line.append(el('span', `coin ${tone(p.net)}`, signedShort(p.net)));
+      if (boss) line.append(' ', el('span', 'role', role()));
+      t.box.append(line);
+      if (title) t.box.append(el('div', `badge ${title[1]}`, title[0]));
+    }
     if (p.left) t.box.append(el('div', '', 'Đã rời bàn'));
     else if (!p.online) t.box.append(el('div', '', 'Mất kết nối'));
     const many = p.hands.length > 1;
@@ -1259,7 +1298,7 @@ view.showLobby();
 view.start(() => {
   const spots = [], seen = new Set();
   if (state) { tellRoam(); tellSmoke(); }
-  view.eachHead((id, x, y) => {
+  view.eachHead((id, x, y, low) => {
     const t = tags.get(id);
     if (!t) return;
     const meme = t.panda.classList.contains('on');
@@ -1270,7 +1309,7 @@ view.start(() => {
       t.top = $('timer').getBoundingClientRect().bottom + 6 + t.h; // không đè lên dòng trạng thái
     }
     const edge = t.w / 2 + 4;
-    spots.push({ t, x: Math.min(innerWidth - edge, Math.max(edge, x)), y: Math.max(t.top, y) });
+    spots.push({ t, x: Math.min(innerWidth - edge, Math.max(edge, x)), y: Math.max(t.top, t.jail ? low + t.h : y) });
   });
   for (const t of tags.values()) t.root.classList.toggle('away', !seen.has(t));
   const own = $('myPanda');

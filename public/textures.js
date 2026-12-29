@@ -195,15 +195,15 @@ export function noteTexture(value) {
 
 export function floorTexture() {
   const [c, g] = canvas(512, 512);
-  g.fillStyle = '#20393d'; g.fillRect(0, 0, 512, 512);
-  for (let y = 0; y < 4; y++) for (let x = -1; x < 3; x++) {
-    const l = 15 + Math.random() * 5;
-    g.fillStyle = `hsl(${186 + Math.random() * 12} 28% ${l}%)`;
-    g.fillRect(x * 256 + (y % 2) * 128 + 3, y * 128 + 3, 250, 122);
+  g.fillStyle = '#1d1614'; g.fillRect(0, 0, 512, 512); // sân lát gạch Bát Tràng
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+    g.fillStyle = `hsl(${10 + Math.random() * 10} ${30 + Math.random() * 10}% ${18 + Math.random() * 6}%)`;
+    g.fillRect(x * 128 + 3, y * 128 + 3, 122, 122);
+    g.strokeStyle = 'rgba(255,220,180,.06)'; g.lineWidth = 4; g.strokeRect(x * 128 + 18, y * 128 + 18, 92, 92);
   }
   const t = toTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(12, 12);
+  t.repeat.set(16, 16);
   return t;
 }
 
