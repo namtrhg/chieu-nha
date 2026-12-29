@@ -452,13 +452,17 @@ function poke(id) {
   throwHeld(id);
 }
 let holding = Object.hasOwn(THROWS, localStorage.getItem('holding') || '') ? localStorage.getItem('holding') : 'dep'; // món đang cầm
-let bagBox = null, maskBox = null, hatBox = null, thrownAt = -1e4, kickedAt = -1e4;
+let bagBox = null, maskBox = null, hatBox = null, thrownAt = -1e4, kickedAt = -1e4, lonelyAt = -1e5;
 const REST = 880; // nghỉ giữa hai lần ném, hai cú đá; dài hơn mức của máy chủ một chút
 const rest = (cls) => $('actions').querySelector(cls)?.animate([{ opacity: .4 }, { opacity: 1 }], REST);
 function throwHeld(id = view.aiming()) {
-  if (!id || !view.roaming() || performance.now() - thrownAt < REST) return;
+  if (!view.roaming() || performance.now() - thrownAt < REST) return;
   thrownAt = performance.now();
-  send({ t: 'throw', id, item: holding });
+  if (id) send({ t: 'throw', id, item: holding });
+  else { // bàn chưa có ai khác
+    view.tossAhead(holding);
+    if (thrownAt - lonelyAt > 15000) { lonelyAt = thrownAt; toast('Chưa có ai để ném. Mở Menu thêm máy, hoặc rủ bạn vào nhé', 4000); }
+  }
   rest('.throw');
 }
 function kick() {

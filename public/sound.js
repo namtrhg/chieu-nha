@@ -232,6 +232,7 @@ const SOUNDS = {
   splash: () => { noise(.03, 3500, 1.6); noise(.55, 1700, .9, .03, .8); for (let i = 0; i < 5; i++) { const f = some(500, 1100); slide([[0, f], [.07, f * 1.6]], { at: .2 + i * .08, gain: .08, type: 'sine' }); } },
   /** Cuộn giấy bay phành phạch. */
   shuttle: () => { noise(.03, 3200, 2.4); tone(1150, 0, .05, .2, 'triangle'); tone(620, .015, .08, .18, 'sine'); }, // vợt đánh trúng cầu
+  can: () => { noise(.04, 2600, 2); [1480, 2210, 3170].forEach((f, i) => tone(f, i * .008, .16 - i * .03, .12, 'triangle')); for (let i = 0; i < 4; i++) noise(.12, some(5200, 7200), .5, .07 + i * .06); }, // lon móp rồi xì ga
   paper: () => { for (let i = 0; i < 5; i++) noise(.05, some(2400, 3800), .6, i * .055); },
   /** Tiền rơi: két mở cái keng. */
   cash: () => { for (let i = 0; i < 4; i++) noise(.03, 4200, .4, i * .05); tone(1568, .22, .5, .1, 'sine'); tone(2093, .3, .7, .1, 'sine'); },

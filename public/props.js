@@ -9,6 +9,37 @@ const part = (g, geo, m, x = 0, y = 0, z = 0) => {
   g.add(o);
   return o;
 };
+/** Nhãn lon bò cụng: hai con bò đỏ húc nhau trước mặt trời, in ở cả hai mặt lon. */
+function canLabel() {
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = 1024; c.height = 512;
+  g.fillStyle = '#e3aa2c'; g.fillRect(0, 0, 1024, 512);
+  g.fillStyle = '#b3161b'; g.fillRect(0, 0, 1024, 34); g.fillRect(0, 478, 1024, 34);
+  const bull = () => { // quay đầu sang phải, đầu cúi
+    g.beginPath();
+    g.moveTo(-186, -14); g.bezierCurveTo(-170, -62, -120, -58, -92, -66); g.bezierCurveTo(-66, -92, -36, -78, -24, -50);
+    g.lineTo(-4, -22); g.lineTo(-10, 14); g.lineTo(-34, 16); g.lineTo(-52, 4); g.lineTo(-46, 34); g.lineTo(-22, 58); g.lineTo(-40, 66); g.lineTo(-72, 36);
+    g.lineTo(-84, 22); g.lineTo(-128, 20); g.lineTo(-140, 44); g.lineTo(-168, 68); g.lineTo(-184, 60); g.lineTo(-166, 32); g.closePath();
+    g.fill();
+    g.lineCap = 'round'; g.lineWidth = 9;
+    g.beginPath(); g.moveTo(-24, -44); g.quadraticCurveTo(-2, -58, -4, -84); g.stroke(); // sừng
+    g.beginPath(); g.moveTo(-182, -16); g.quadraticCurveTo(-214, -34, -200, -74); g.stroke(); // đuôi
+  };
+  for (const x of [256, 768]) {
+    g.save();
+    g.translate(x, 206);
+    g.fillStyle = '#fff0a8'; g.beginPath(); g.arc(0, -10, 92, 0, 7); g.fill();
+    g.fillStyle = g.strokeStyle = '#c4161c';
+    bull(); g.scale(-1, 1); bull();
+    g.restore();
+    g.fillStyle = '#b3161b'; g.textAlign = 'center';
+    g.font = '900 104px "Be Vietnam Pro", Arial, sans-serif';
+    g.fillText('BÒ CỤNG', x, 420, 440);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
 const BUILD = {
   dep(g) { // dép tổ ong
     const honey = mat(0xe8b13c, { roughness: .8 }), strap = mat(0xf3cf74, { roughness: .8 });
@@ -143,6 +174,15 @@ const BUILD = {
     }
     for (const [y, r] of [[-.06, .1], [.0, .12]]) part(g, new THREE.TorusGeometry(r, .008, 6, 28), thread, 0, y, 0).rotation.x = Math.PI / 2;
   },
+  bocung(g) { // lon nước tăng lực
+    const tin = mat(0xd5dade, { metalness: .6, roughness: .3 }), side = mat(0xffffff, { map: canLabel(), metalness: .25, roughness: .35 });
+    part(g, new THREE.CylinderGeometry(.14, .14, .34, 32, 1, true), side).rotation.y = Math.PI / 2; // xoay một mặt nhãn ra trước
+    for (const s of [-1, 1]) {
+      part(g, new THREE.CylinderGeometry(s > 0 ? .115 : .14, s > 0 ? .14 : .115, .035, 32), tin, 0, s * .187, 0);
+      part(g, new THREE.TorusGeometry(.112, .009, 8, 32), tin, 0, s * .206, 0).rotation.x = Math.PI / 2;
+    }
+    part(g, new THREE.BoxGeometry(.035, .008, .08), mat(0xb3161b), 0, .211, .015); // khoen
+  },
   tien(g) { // cọc tiền buộc dây
     for (let i = 0; i < 5; i++) part(g, new THREE.BoxGeometry(.46, .028, .23), mat(i % 2 ? 0x7fc4a0 : 0x4fa37c), (i % 2) * .012, -.06 + i * .03, 0);
     part(g, new THREE.BoxGeometry(.09, .16, .245), mat(0xf3d36b), 0, 0, 0);
@@ -168,6 +208,7 @@ export const HITS = {
   giay: { word: 'Phạch!', sound: 'paper', bits: [0xf8f5ec, 0xffffff, 0xe4dfd0] },
   tim: { word: 'Yêu!', sound: 'kiss', bits: [0xf0386b, 0xff8fb0, 0xffd0de] },
   caulong: { word: 'Tách!', sound: 'shuttle', bits: [0xffffff, 0xf4ead2, 0x2f8f5b] },
+  bocung: { word: 'Keng!', sound: 'can', bits: [0xe3aa2c, 0xc4161c, 0xd5dade] },
   tien: { word: 'Lụm!', sound: 'cash', bits: [0x7fc4a0, 0x4fa37c, 0xf3d36b] },
 };
 const made = new Map();

@@ -59,10 +59,10 @@ export function resultSound(s, rnd = Math.random) {
 export const THROWS = {
   dep: 'Dép', cachua: 'Cà chua', trung: 'Trứng', hoa: 'Hoa', bia: 'Bia', cut: 'Cứt',
   duahau: 'Dưa hấu', banhkem: 'Bánh kem', saurieng: 'Sầu riêng', mamtom: 'Mắm tôm', ca: 'Cá', ga: 'Gà',
-  chao: 'Chảo', gach: 'Gạch', bongnuoc: 'Bóng nước', giay: 'Giấy', tim: 'Tim', tien: 'Tiền', caulong: 'Cầu lông',
+  chao: 'Chảo', gach: 'Gạch', bongnuoc: 'Bóng nước', giay: 'Giấy', tim: 'Tim', tien: 'Tiền', caulong: 'Cầu lông', bocung: 'Bò cụng',
 };
 /** Món máy ném khi trả đũa. */
-export const REVENGE = ['dep', 'cachua', 'trung', 'cut', 'duahau', 'banhkem', 'saurieng', 'mamtom', 'ca', 'ga', 'chao', 'gach', 'bongnuoc', 'giay', 'caulong'];
+export const REVENGE = ['dep', 'cachua', 'trung', 'cut', 'duahau', 'banhkem', 'saurieng', 'mamtom', 'ca', 'ga', 'chao', 'gach', 'bongnuoc', 'giay', 'caulong', 'bocung'];
 
 const BOT_LINES = {
   win: ['Ăn rồi, tối nay có phở!', 'Hay không bằng hên', 'Cho xin ít lộc nha', 'Dễ như ăn kẹo', 'Há há há!', 'Tiền về, tiền về!'],

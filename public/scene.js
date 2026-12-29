@@ -364,8 +364,8 @@ function moveSeat(id, seat, dt) {
   const standing = up || seat.r > SEAT_R + .05;
   const dx = Math.sin(seat.a) * seat.r - x0, dz = Math.cos(seat.a) * seat.r - z0, speed = dt ? Math.hypot(dx, dz) / dt : 0;
   if (!standing) seat.face = seat.a;
-  else if (seat.watch && clock < seat.watch.till && seats.has(seat.watch.id)) { // vừa đi vừa quay sang người đang bị ném, bị đá
-    const q = seats.get(seat.watch.id);
+  else if (seat.watch && clock < seat.watch.till && (seat.watch.spot || seats.has(seat.watch.id))) { // vừa đi vừa quay sang người đang bị ném, bị đá
+    const q = seat.watch.spot || seats.get(seat.watch.id);
     seat.face += wrap(Math.atan2(Math.sin(seat.a) * seat.r - Math.sin(q.a) * q.r, Math.cos(seat.a) * seat.r - Math.cos(q.a) * q.r) - seat.face) * (1 - Math.exp(-dt * 20));
   } else if (speed > .5) seat.face += wrap(Math.atan2(-dx, -dz) - seat.face) * (1 - Math.exp(-dt * 11));
   const q = (clock - seat.jumpAt) / HANG, air = standing && q < 1 ? 4 * q * (1 - q) : 0;
@@ -743,6 +743,19 @@ export function toss(from, to, kind, panda) {
   by.avatar?.toss(kind);
   tossed.push({ m, a, from, to, kind, panda, t: -windup / FLIGHT, spin: 7 + Math.random() * 6 });
 }
+/** Không có ai để nhắm: ném chơi ra trước mặt, món rơi xuống bàn hoặc xuống sàn. */
+export function tossAhead(kind) {
+  const by = seats.get(meId);
+  if (document.hidden || !roam || !by?.avatar || !HITS[kind]) return;
+  const land = new THREE.Vector3(roam.x - Math.sin(roam.yaw) * 5, 0, roam.z - Math.cos(roam.yaw) * 5);
+  land.y = Math.hypot(land.x, land.z) < TABLE_R ? .15 : -.6;
+  const m = makeProp(kind);
+  m.visible = false;
+  scene.add(m);
+  by.watch = { spot: { a: Math.atan2(land.x, land.z), r: Math.hypot(land.x, land.z) }, till: clock + .75 };
+  by.avatar.toss(kind);
+  tossed.push({ m, a: new THREE.Vector3(), from: meId, land, kind, t: -RELEASE / FLIGHT, spin: 7 + Math.random() * 6 });
+}
 /** Ném hội đồng: món đồ to gấp ba rơi từ trên trời, sau khi cú ném cuối vừa trúng. */
 export function gang(to, kind) {
   if (document.hidden || !seats.has(to) || !HITS[kind]) return;
@@ -756,8 +769,8 @@ function updateTossed(dt) {
   for (let i = tossed.length - 1; i >= 0; i--) {
     const f = tossed[i];
     f.t += dt / FLIGHT;
-    if (!seats.has(f.to)) { f.m.removeFromParent(); tossed.splice(i, 1); continue; }
-    headOf(f.to, vA);
+    if (!f.land && !seats.has(f.to)) { f.m.removeFromParent(); tossed.splice(i, 1); continue; }
+    if (f.land) vA.copy(f.land); else headOf(f.to, vA);
     if (f.giant && f.t < 1) {
       if (f.t < 0) continue;
       if (!f.m.visible) { f.m.visible = true; hooks.sound('drop', panOf(f.to)); }
@@ -783,6 +796,11 @@ function updateTossed(dt) {
     f.m.removeFromParent();
     tossed.splice(i, 1);
     const h = HITS[f.kind], soft = kindly(f.kind);
+    if (f.land) { // không trúng ai
+      if (!calm) bits.burst(vA, h.bits, 18, { spread: 1.4, up: 1.6 });
+      hooks.sound(h.sound, 0);
+      continue;
+    }
     if (!isLens(f.to) && !calm) bits.burst(vA, h.bits, f.giant ? 90 : 26, { spread: f.giant ? 3 : 1.7, up: f.giant ? 3.5 : 2 });
     if (f.to === meId && !soft) shake(.6);
     seats.get(f.to).avatar?.hit(soft ? .25 : 1, h.stain);
