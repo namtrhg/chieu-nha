@@ -890,7 +890,7 @@ test('ném máy thì máy phản ứng; máy không ném nhau vô tận', async 
   a.send({ t: 'addBot' }); a.send({ t: 'addBot' });
   await a.until((c) => c.state.players.some((p) => p.bot));
   const bot = a.state.players.find((p) => p.bot).id;
-  for (let i = 0; i < 12 && !a.log.some((m) => m.t === 'throw' && m.from === bot && m.to === a.state.me); i++) {
+  for (let i = 0; i < HEAT.max - 1 && !a.log.some((m) => m.t === 'throw' && m.from === bot && m.to === a.state.me); i++) {
     a.send({ t: 'throw', id: bot, item: 'cachua' });
     await new Promise((r) => setTimeout(r, 150));
   }

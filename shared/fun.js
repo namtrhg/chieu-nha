@@ -204,4 +204,4 @@ export const CELL = [-4.7, -7.8], SMOKE = [4.7, -7.8];
 /** Đứng trong vòng này quanh góc hút thuốc là châm một điếu. */
 export const SMOKE_R = 2;
 /** Ném dồn dập trong khoảng times.heat: tới warn món thì cảnh sát nhắc, tới max món thì bị bắt. */
-export const HEAT = { warn: 8, max: 12 };
+export const HEAT = { warn: 4, max: 6 };
