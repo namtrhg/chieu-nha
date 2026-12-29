@@ -1,7 +1,7 @@
 // Cờ tỉ phú: tấm bàn vẽ bằng mã, quân cờ, quán xá quanh bàn (town.js), dải màu của chủ quán và hai xúc xắc.
 import * as THREE from 'three';
 import { CELLS, GROUPS } from '/shared/typhu.js';
-import { FLOOR, TINTS, hasShop, houseBody, roofs, scenery } from './town.js';
+import { FLOOR, TINTS, building, forSale, hasShop, roofs, scenery } from './town.js';
 
 /** Màu quân theo thứ tự đi; bảng đất với nhãn trên đầu cũng dùng màu này. */
 export const SEAT_COLORS = ['#ff5a47', '#35b6f0', '#63d36a', '#ffc933', '#b57bff', '#ff85bd'];
@@ -20,7 +20,7 @@ const at = (i) => { const [c, r] = gridOf(i); return [(c - 3.5) * W, (r - 3.5) *
 const SLOTS = [[-.16, -.02], [0, -.02], [.16, -.02], [-.16, .15], [0, .15], [.16, .15]];
 const clamp = (x) => Math.min(1, Math.max(0, x));
 // Quán đứng ngay mép ngoài cạnh ô của mình, khỏi che chữ và quân; công trình ở góc thì lùi vào lòng bàn.
-const OUT = L / 2 + .29, IN = 1.4, SCALE = 1.35, BIG = 1.6, ROOF = '#8a6150';
+const OUT = L / 2 + .29, IN = 1.4, SCALE = 1.35, BIG = 1.6, ROOF = '#76726d';
 const SPOTS = CELLS.map((_, i) => {
   const [c, r] = gridOf(i), [x, z] = at(i), side = c === 0 ? 1 : c === 7 ? -1 : 0, end = r === 0 || r === 7;
   if (side && end) return { x: -side * IN, z: Math.sign(r - 3.5) * IN, turn: side * .35, scale: BIG };
@@ -119,28 +119,38 @@ export function makeTyPhu({ sound, calm }) {
   root.add(deeds);
 
   // đèn trong xóm tối: cho màu tự sáng thêm một chút để quán nào ra quán nấy
-  const tinted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 });
-  tinted.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * .2;');
+  const lit = (more = '') => {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 });
+    m.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>\n\t${more}`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * .2;');
+    };
+    m.customProgramCacheKey = () => more;
+    return m;
   };
+  // ô chưa ai mua: bỏ hết màu, chỉ còn đậm nhạt
+  const tinted = lit(), grey = lit('diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(.299, .587, .114)) * .6 + .03);');
   mesh(scenery(CELLS, SPOTS, PADS), tinted);
   const bare = paint(new THREE.Color(ROOF), .1);
   const houses = CELLS.map((c, i) => {
-    if (!hasShop(c)) return null;
+    if (!forSale(c)) return null;
     const group = new THREE.Group(), { x, z, turn, scale } = SPOTS[i];
     group.position.set(x, .019, z); group.rotation.y = turn; group.scale.setScalar(scale);
     root.add(group);
     const tint = TINTS[i % TINTS.length];
-    return { group, tint, scale, body: mesh(houseBody(tint, 0), tinted, group), roof: mesh(roofs[c.group % 2], bare, group), owner: null, level: 0, since: -99 };
+    return { cell: c, group, tint, scale, body: mesh(building(c, tint, 0), grey, group), roof: hasShop(c) ? mesh(roofs[c.group % 2], bare, group) : null, owner: null, level: 0, since: -99 };
   });
-  /** Chủ đổi thì sơn lại mái theo màu người đó, cơi tầng thì nhà cao lên. */
+  /** Chưa có chủ thì xám; mua rồi thì lên màu, mái sơn theo màu người đó; cơi tầng thì nhà cao lên. */
   function dress(i, mat, level, pop) {
     const h = houses[i];
     if (!h) return;
-    const who = mat ?? bare;
-    if (pop && (h.roof.material !== who || h.level !== level)) h.since = clock + pop;
-    h.roof.material = who; h.level = level;
-    h.body.geometry = houseBody(h.tint, level);
+    if (pop && (h.owner !== mat || h.level !== level)) h.since = clock + pop;
+    h.owner = mat; h.level = level;
+    h.body.material = mat ? tinted : grey;
+    h.body.geometry = building(h.cell, h.tint, level);
+    if (!h.roof) return;
+    h.roof.material = mat ?? bare;
     h.roof.position.y = .12 + level * FLOOR;
   }
 

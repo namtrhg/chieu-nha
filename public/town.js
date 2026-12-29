@@ -1,5 +1,6 @@
 // Nhà cửa, quán xá quanh bàn cờ tỉ phú, ghép từ khối hộp, trụ, cầu. Mỗi công trình dựng trong khung riêng:
-// chân ở y = 0, mặt tiền quay về +z, ngang chừng 0,4. Đồ không đổi thì gộp hết vào một lưới cho nhẹ máy.
+// chân ở y = 0, mặt tiền quay về +z, ngang chừng 0,4. Đồ không bao giờ đổi thì gộp hết vào một lưới cho nhẹ máy.
+// Ô mua được thì đứng riêng từng công trình, để tô xám khi chưa có chủ.
 import * as THREE from 'three';
 
 const box = new THREE.BoxGeometry(1, 1, 1);
@@ -260,25 +261,29 @@ const LANDMARKS = {
   },
 };
 
-// ---------- thân nhà phía sau quán, cơi được ----------
+// ---------- công trình mua được: đồ bày trước, quán thì thêm thân nhà phía sau, cơi được ----------
 export const FLOOR = .085;
-const bodies = new Map();
-/** Tường của một quán cao thêm `level` tầng; dùng chung hình cho cùng màu cùng số tầng. */
-export function houseBody(tint, level) {
-  const key = `${tint}${level}`;
-  if (!bodies.has(key)) {
+export const forSale = (cell) => cell.type === 'street' || cell.type === 'ferry';
+const built = new Map();
+/** Cả công trình của một ô, trừ mái, cao thêm `level` tầng; dựng một lần rồi dùng lại. */
+export function building(cell, tint, level) {
+  const key = `${cell.short}|${tint}|${level}`;
+  if (!built.has(key)) {
     const k = kit(), h = .12 + level * FLOOR;
-    k.box(tint, 0, h / 2, -.06, .34, h, .13);
-    k.box('#6b3a1c', 0, .042, .007, .065, .084, .004);
-    for (const x of [-.11, .11]) k.box('#3f6f7f', x, .065, .007, .055, .045, .004);
+    (SHOPS[cell.short] || PLACES[cell.short])(k);
+    if (hasShop(cell)) {
+      k.box(tint, 0, h / 2, -.06, .34, h, .13);
+      k.box('#6b3a1c', 0, .042, .007, .065, .084, .004);
+      for (const x of [-.11, .11]) k.box('#3f6f7f', x, .065, .007, .055, .045, .004);
+    }
     for (let i = 0; i < level; i++) {
       const y = .12 + i * FLOOR;
       k.box('#8a5a32', 0, y, -.052, .365, .012, .16);
       for (const x of [-.11, 0, .11]) k.box('#ffd36a', x, y + .047, .007, .058, .044, .004);
     }
-    bodies.set(key, k.merge());
+    built.set(key, k.merge());
   }
-  return bodies.get(key);
+  return built.get(key);
 }
 /** Hai kiểu mái: chẵn thì mái hai phía, lẻ thì mái bốn phía. Đáy mái ở y = 0. */
 export const roofs = [
@@ -290,15 +295,15 @@ export const TINTS = ['#f3e2bd', '#f6d3c0', '#d5e6d0', '#d3e2f0', '#f4ecd8'];
 export const hasShop = (cell) => !!SHOPS[cell.short];
 
 /**
- * Gộp mọi thứ đứng yên: vỉa hè, đồ bày, công trình. `spots[i]` là { x, z, turn, scale } của ô i.
+ * Gộp mọi thứ đứng yên: vỉa hè, đồ bày, công trình ở những ô không mua được. `spots[i]` là { x, z, turn, scale } của ô i.
  * Trả một hình duy nhất, tô bằng màu đỉnh.
  */
 export function scenery(cells, spots, pads) {
   const all = kit(), matrix = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   for (const [x, z, w, d] of pads) { all.box('#7a5a3a', x, .007, z, w, .014, d); all.box('#cdb489', x, .016, z, w - .05, .006, d - .05); }
   cells.forEach((cell, i) => {
-    const draw = SHOPS[cell.short] || PLACES[cell.short] || LANDMARKS[cell.type];
-    if (!draw) return;
+    const draw = PLACES[cell.short] || LANDMARKS[cell.type];
+    if (!draw || forSale(cell)) return;
     const k = kit(), { x, z, turn, scale } = spots[i];
     draw(k);
     matrix.compose(new THREE.Vector3(x, .019, z), q.setFromAxisAngle(up, turn), new THREE.Vector3(scale, scale, scale));
