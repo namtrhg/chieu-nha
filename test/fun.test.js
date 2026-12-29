@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { chatSound, handSound, mcLine, moveSounds, resultSound, titles, punished, EMOTES, PUNISH, QUICK, THROWS } from '../shared/fun.js';
+import { chatSound, handSound, mcLine, moveSounds, resultSound, titles, punished, EMOTES, PUNISH, QUICK, THROWS, PANDA, pandaHit, pandaResult } from '../shared/fun.js';
 
 // lá = chất * 13 + hạng - 1
-test('nặn xong: quắc thì xì hơi, bài đẹp thì reo', () => {
+test('nặn xong: quắc thì xì hơi, bài đẹp thì trầm trồ', () => {
   assert.equal(handSound('xidach', [9, 22, 4]), 'fart');  // 10 10 5
-  assert.equal(handSound('xidach', [0, 12]), 'cheer');    // xì dách
+  assert.equal(handSound('xidach', [0, 12]), 'omg');      // xì dách
   assert.equal(handSound('xidach', [9, 6]), null);
   assert.equal(handSound('bacay', [0, 13, 8]), 'fart');   // 1 + 1 + 9 = 1 điểm
-  assert.equal(handSound('bacay', [4, 17, 30]), 'cheer'); // sáp 5
+  assert.equal(handSound('bacay', [4, 17, 30]), 'omg');   // sáp 5
 });
 
 const turn = (counts, trick, passed = []) => ({
@@ -33,6 +33,7 @@ test('kết quả ván: tiếng theo ăn thua của mình', () => {
   assert.equal(resultSound(end(-10000), first), 'trombone');
   assert.equal(resultSound(end(-30000)), 'laugh');
   assert.equal(resultSound(end(-30000, 'Bét, thối')), 'oink');
+  for (const o of [end(90000, 'Tới trắng: Sảnh rồng'), end(-30000, 'Thua trắng')]) assert.equal(resultSound(o), 'omg'); // cả bàn cùng nghe
   assert.equal(resultSound({ me: 'a', players: [{ id: 'a', inRound: false }] }), null);
 });
 
@@ -49,7 +50,7 @@ test('file tiếng: đủ mặt, không thừa', async () => {
   const code = await readFile(new URL('../public/sound.js', import.meta.url), 'utf8');
   const used = [...code.slice(code.indexOf('const FILES'), code.indexOf('const buffers')).matchAll(/\['([\w-]+)'/g)].map((m) => `${m[1]}.mp3`).sort();
   const have = (await readdir(new URL('../public/sfx/', import.meta.url))).filter((f) => f.endsWith('.mp3')).sort();
-  assert.equal(used.length, 15);
+  assert.equal(used.length, 16);
   assert.deepEqual(used, have);
 });
 
@@ -93,4 +94,19 @@ test('món nào ném được cũng có hình và tiếng', async () => {
     const fx = props.match(new RegExp(`^  ${k}: .*sound: '(\\w+)'`, 'm'))?.[1];
     assert.match(code, new RegExp(`^  ${fx}: \\(\\) =>`, 'm'));
   }
+});
+
+test('mặt gấu trúc: ảnh nào cũng có file và được dùng, món nào ném trúng cũng có mặt', async () => {
+  const files = (await readdir(new URL('../public/panda', import.meta.url))).filter((f) => f.endsWith('.jpg'));
+  const faces = Object.values(PANDA).flat();
+  assert.deepEqual([...new Set(faces.map(([pic]) => `${pic}.jpg`))].sort(), files.sort());
+  assert.ok(faces.every(([, text]) => text));
+  for (const k of Object.keys(THROWS)) assert.ok(PANDA[pandaHit(k)]);
+});
+
+test('hết ván: ai ăn ai thua đều có mặt gấu trúc, huề thì không', () => {
+  const end = (...xs) => pandaResult(xs.map(([id, delta, bet = 10]) => ({ id, delta, bet })));
+  assert.deepEqual(end(['a', -10], ['b', 40], ['c', 10], ['d', -40], ['e', 0]), [['a', 'thua'], ['b', 'dam'], ['c', 'thang'], ['d', 'chay']]);
+  assert.deepEqual(end(['cái', -60, 0], ['a', 20, 20], ['b', 40]), [['cái', 'chay'], ['a', 'thang'], ['b', 'dam']]); // cái không đặt cược: so với mức nhỏ nhất
+  assert.deepEqual(end(['a', 0], ['b', 0]), []);
 });

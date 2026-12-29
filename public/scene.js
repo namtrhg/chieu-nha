@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GAMES, NOTES } from '/shared/rules.js';
-import { WALK_FAR, WALK_NEAR, kindly } from '/shared/fun.js';
+import { KICK_REACH, SEAT_R, WALK_FAR, WALK_NEAR, kindly, seatAngle, walkAngle } from '/shared/fun.js';
 import { dealSize } from '/shared/tienlen.js';
 import { faceTexture, backTexture, drumTexture, floorTexture, glowTexture, noteTexture } from './textures.js';
 import { makeAvatar } from './avatars.js';
@@ -254,12 +254,11 @@ const polar = (angle, r, y = 0) => new THREE.Vector3(Math.sin(angle) * r, y, Mat
 function layoutAngles(players) {
   const i0 = Math.max(0, players.findIndex((p) => p.id === meId));
   const n = players.length;
-  const start = n < 3 ? Math.PI : Math.max((52 * Math.PI) / 180, (Math.PI * 2) / n);
   const out = new Map();
   ring = []; // ghế theo vòng bàn, bắt đầu từ mình
   for (let k = 0; k < n; k++) {
     const p = players[(i0 + k) % n];
-    out.set(p.id, k === 0 ? 0 : n < 3 ? Math.PI : start + ((Math.PI * 2 - 2 * start) * (k - 1)) / (n - 2));
+    out.set(p.id, seatAngle(k, n));
     ring.push(p.id);
   }
   return out;
@@ -268,17 +267,13 @@ function layoutAngles(players) {
 // ---------- đi dạo ----------
 // Mỗi máy xếp ghế một kiểu (mình luôn ngồi gần nhất), nên chỗ đứng gửi đi tính bằng phần vòng ghế kể từ ghế mình,
 // kèm khoảng cách tới tâm bàn. NEAR: sát lưng người ngồi; ai cũng chỉ đi được từ đó ra tới FAR.
-const TURN = Math.PI * 2, SEAT_R = 4.35, NEAR = WALK_NEAR, FAR = WALK_FAR, PACE = 4.4, HANG = .62;
+const TURN = Math.PI * 2, NEAR = WALK_NEAR, FAR = WALK_FAR, PACE = 4.4, HANG = .62;
 let ring = [];
 let ringAngles = [];
 let roam = null; // mình đang đi dạo: { x, z, vx, vz, right, ahead: cần gạt, yaw, tilt, at: người đang soi, turn }
 let yaw = 0;     // góc nhìn quanh bàn, 0 là từ ghế mình
 const wrap = (a) => a - Math.round(a / TURN) * TURN; // về khoảng -π tới π
-function toAngle(id, at) {
-  const n = ring.length, u = (Math.max(0, ring.indexOf(id)) + at * n) % n, k = Math.floor(u);
-  const a = ringAngles[k], b = ringAngles[k + 1] ?? TURN;
-  return a + (b - a) * (u - k);
-}
+const toAngle = (id, at) => walkAngle(Math.max(0, ring.indexOf(id)), at, ring.length);
 /** Chỗ mình đang đứng [phần vòng ghế, khoảng cách tới tâm bàn], để gửi cho cả bàn; null là đang ngồi. */
 export function roamSpot() {
   if (!roam || !ring.length) return null;
@@ -294,14 +289,14 @@ export function setRoam(on) {
   if (on === !!roam) return;
   const seat = seats.get(meId);
   if (on) { // đứng dậy thì thấy được nhân vật của mình
-    roam = { x: 0, z: NEAR + .3, vx: 0, vz: 0, right: 0, ahead: 0, yaw: 0, tilt: .26, at: null, turn: 0 };
+    roam = { x: 0, z: NEAR + .3, vx: 0, vz: 0, px: 0, pz: 0, right: 0, ahead: 0, yaw: 0, tilt: .26, at: null, turn: 0 };
     seat.avatar = makeAvatar(seat.look);
     seat.avatar.punish(seat.punish);
     seat.avatar.setTitle(seat.title);
-    seat.face = 0; seat.jumpAt = -9;
+    seat.face = seat.a = 0; seat.r = roam.z; seat.jumpAt = -9; // đứng sẵn đúng chỗ, khỏi tính là vừa bước lùi
     scene.add(seat.avatar.root);
   } else {
-    roam = null;
+    roam = null; aim = null;
     yaw = wrap(yaw);
     if (seat) { seat.avatar?.dispose(); seat.avatar = null; }
   }
@@ -337,7 +332,9 @@ function stepRoam(dt) {
   const s = Math.sin(roam.yaw), c = Math.cos(roam.yaw), k = 1 - Math.exp(-dt * 12);
   roam.vx += ((c * roam.right - s * roam.ahead) * PACE - roam.vx) * k;
   roam.vz += ((-s * roam.right - c * roam.ahead) * PACE - roam.vz) * k;
-  roam.x += roam.vx * dt; roam.z += roam.vz * dt;
+  roam.x += (roam.vx + roam.px) * dt; roam.z += (roam.vz + roam.pz) * dt; // px, pz: đà bị đá văng, tắt dần
+  const fade = Math.exp(-dt * 4);
+  roam.px *= fade; roam.pz *= fade;
   const r = Math.hypot(roam.x, roam.z) || 1, fit = Math.max(NEAR, Math.min(FAR, r)) / r; // chạm bàn hay tường thì trượt dọc theo
   roam.x *= fit; roam.z *= fit;
   roam.yaw += roam.right * dt * .62; // đi ngang thì ống kính vòng theo, bàn luôn nằm trong khung
@@ -357,11 +354,47 @@ function moveSeat(id, seat, dt) {
   const standing = up || seat.r > SEAT_R + .05;
   const dx = Math.sin(seat.a) * seat.r - x0, dz = Math.cos(seat.a) * seat.r - z0, speed = dt ? Math.hypot(dx, dz) / dt : 0;
   if (!standing) seat.face = seat.a;
-  else if (speed > .5) seat.face += wrap(Math.atan2(-dx, -dz) - seat.face) * (1 - Math.exp(-dt * 11));
+  else if (seat.watch && clock < seat.watch.till && seats.has(seat.watch.id)) { // vừa đi vừa quay sang người đang bị ném, bị đá
+    const q = seats.get(seat.watch.id);
+    seat.face += wrap(Math.atan2(Math.sin(seat.a) * seat.r - Math.sin(q.a) * q.r, Math.cos(seat.a) * seat.r - Math.cos(q.a) * q.r) - seat.face) * (1 - Math.exp(-dt * 20));
+  } else if (speed > .5) seat.face += wrap(Math.atan2(-dx, -dz) - seat.face) * (1 - Math.exp(-dt * 11));
   const q = (clock - seat.jumpAt) / HANG, air = standing && q < 1 ? 4 * q * (1 - q) : 0;
   seat.y = -.75 + air * 1.15;
   seat.avatar.walk(standing, standing ? Math.min(1, speed / 3) : 0, air);
 }
+
+// ---------- nhắm khi đang đi ----------
+let aim = null, aimHold = 0; // người đang được nhắm; vừa chạm vào ai thì giữ người đó một lúc
+const aimRing = add(new THREE.RingGeometry(.66, .84, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffc94f, transparent: true, opacity: .9, depthWrite: false }), 0, -.71, 0);
+aimRing.castShadow = false; aimRing.visible = false;
+const gapTo = (seat) => Math.hypot(Math.sin(seat.a) * seat.r - roam.x, Math.cos(seat.a) * seat.r - roam.z);
+/** Người trong tầm chân thì ưu tiên, còn lại là người gần giữa khung hình nhất. */
+function findAim() {
+  if (!roam) return null;
+  if (roam.at) return roam.at;
+  if (aim && clock < aimHold && seats.get(aim)?.avatar) return aim;
+  let best = null, low = Infinity;
+  for (const [id, seat] of seats) {
+    if (id === meId || !seat.avatar || seat.gone) continue;
+    const d = gapTo(seat), off = Math.abs(wrap(Math.atan2(roam.x - Math.sin(seat.a) * seat.r, roam.z - Math.cos(seat.a) * seat.r) - roam.yaw));
+    const score = (d < KICK_REACH ? d - 20 : d * .35 + off * 5) - (id === aim ? .6 : 0); // trừ bớt cho người đang nhắm để khỏi nhảy qua nhảy lại
+    if (score < low) { low = score; best = id; }
+  }
+  return best;
+}
+function updateAim() {
+  aim = findAim();
+  const seat = seats.get(aim);
+  aimRing.visible = !!seat && !roam.at;
+  if (!aimRing.visible) return;
+  aimRing.position.x = Math.sin(seat.a) * seat.r; aimRing.position.z = Math.cos(seat.a) * seat.r;
+  aimRing.scale.setScalar(calm ? 1 : 1 + Math.sin(clock * 6) * .06);
+  aimRing.material.color.set(gapTo(seat) < KICK_REACH ? 0xff5a3c : 0xffc94f);
+}
+export const aiming = () => aim;
+export const canKick = () => !!roam && !roam.at && seats.has(aim) && gapTo(seats.get(aim)) < KICK_REACH;
+/** Nhắm hẳn vào một người trong vài giây, dù đang đi đâu. */
+export function setAim(id) { if (roam && id !== meId && seats.get(id)?.avatar) { aim = id; aimHold = clock + 6; } }
 
 const countOf = (id, h = 0) => seats.get(id)?.counts[h] || 0;
 function tableTarget(id, i, h = 0) {
@@ -523,6 +556,7 @@ export function showLobby() {
   for (const s of seats.values()) { s.avatar?.dispose(); s.stack.removeFromParent(); }
   seats.clear();
   for (const f of tossed.splice(0)) f.m.removeFromParent();
+  blows.length = 0;
   for (const c of [...cards.values(), ...leaving]) c.dispose();
   cards.clear(); leaving.clear();
   marker.visible = false;
@@ -577,7 +611,7 @@ export function sync(s) {
       seats.set(p.id, seat);
     }
     seat.to = angles.get(p.id);
-    seat.walk = p.walk;
+    seat.walk = p.walk; seat.gone = p.left;
     if (seat.punish === undefined || s.phase !== 'result') punish(p.id, seat, p.punish); // vừa hết ván thì chờ lật bài, xem celebrate
     const bet = tienlen || s.phase === 'result' || s.phase === 'waiting' ? 0 : p.bet * p.doors;
     if (bet !== seat.bet) {
@@ -684,17 +718,18 @@ const headOf = (id, out) => {
   const { a, r, y } = seats.get(id);
   return out.copy(polar(a, r - .25, y + 1.55));
 };
-/** Ném đồ từ người này sang người kia. */
-export function toss(from, to, kind) {
+/** Ném đồ từ người này sang người kia. panda: mặt gấu trúc hiện lúc trúng, máy chủ chọn sẵn. */
+export function toss(from, to, kind, panda) {
   if (document.hidden || !seats.has(from) || !seats.has(to) || !HITS[kind]) return;
   const m = makeProp(kind);
   const by = seats.get(from);
-  const a = isLens(from) ? polar(0, 3.3, .6) : polar(by.a, by.r - .45, by.y + 1.35);
+  const a = isLens(from) ? polar(0, 3.3, .6) : polar(by.a, by.r - (by.r > SEAT_R + .5 ? 0 : .45), by.y + 1.35);
+  by.watch = { id: to, till: clock + .5 };
   m.position.copy(a);
   m.scale.setScalar(1.5);
   scene.add(m);
   seats.get(from).avatar?.toss();
-  tossed.push({ m, a, to, kind, t: 0, spin: 7 + Math.random() * 6 });
+  tossed.push({ m, a, to, kind, panda, t: 0, spin: 7 + Math.random() * 6 });
   hooks.sound('whoosh', panOf(from));
 }
 /** Ném hội đồng: món đồ to gấp ba rơi từ trên trời, sau khi cú ném cuối vừa trúng. */
@@ -735,7 +770,34 @@ function updateTossed(dt) {
     seats.get(f.to).avatar?.hit(soft ? .25 : 1, h.stain);
     hooks.sound(h.sound, panOf(f.to));
     if (f.giant) { slam(); shake(1.4); hooks.sound('slam'); seats.get(f.to).avatar?.crush(); }
-    hooks.onHit(f.to, h, f.giant);
+    hooks.onHit(f.to, h, f.giant, f.panda);
+  }
+}
+const blows = []; // cú đá đang vung, chưa chạm
+/** Đá: to = null là đá hụt. */
+export function kick(from, to, panda) {
+  const by = seats.get(from);
+  if (document.hidden || !by?.avatar) return;
+  by.avatar.kick();
+  hooks.sound('whoosh', panOf(from));
+  if (!seats.has(to)) return;
+  by.watch = { id: to, till: clock + .5 };
+  blows.push({ from, to, panda, at: clock + .17 });
+}
+function updateBlows() {
+  while (blows.length && clock >= blows[0].at) {
+    const { from, to, panda } = blows.shift(), by = seats.get(from), seat = seats.get(to);
+    if (!by || !seat) continue;
+    const dir = polar(seat.a, seat.r).sub(polar(by.a, by.r)).normalize();
+    if (!isLens(to) && !calm) bits.burst(headOf(to, vA), [0xffc94f, 0xffffff, 0xff5a3c], 24, { spread: 1.8, up: 2.2 });
+    if (to === meId) {
+      shake(.8);
+      if (roam) { inspect(null); roam.px = dir.x * 9; roam.pz = dir.z * 9; }
+    }
+    dir.applyAxisAngle(Y, -seat.face);
+    seat.avatar?.knock(dir.x, dir.z);
+    hooks.sound('kick', panOf(to));
+    hooks.onHit(to, { word: 'Bốp!' }, false, panda);
   }
 }
 export function shake(power = 1) { if (!calm) shaking = Math.max(shaking, power); }
@@ -823,7 +885,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const flat = pickFlat(e);
   if (flat) return hooks.onTap(flat.card);
   const hit = pick(e);
-  if (roam) { // chạm là soi, kéo là đi: phân biệt lúc nhấc tay
+  if (roam) { // chạm là ném, kéo là xoay góc nhìn: phân biệt lúc nhấc tay
     if (!pan) { pan = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }; canvas.setPointerCapture(e.pointerId); }
     return;
   }
@@ -869,7 +931,7 @@ function release(e) {
     const tap = !pan.moved && e.type === 'pointerup';
     pan = null;
     canvas.style.cursor = '';
-    if (tap && roam) inspect(pickHead(e));
+    if (tap && roam) { const id = pickHead(e); if (id) hooks.onPoke(id); else inspect(null); } // chạm ai là ném người đó, chân vẫn đi
     return;
   }
   if (!drag || e.pointerId !== drag.id) return;
@@ -909,6 +971,19 @@ export function eachHead(fn) {
     vA.project(camera);
     fn(id, (vA.x * .5 + .5) * innerWidth, (.5 - vA.y * .5) * innerHeight, low);
   }
+}
+
+/** Mép trên (pixel màn hình) của những lá đang cầm có phần nằm bên trái vạch x; không có lá nào thì là đáy màn hình. */
+export function handTop(x) {
+  let top = innerHeight;
+  for (const c of cards.values()) {
+    if (!c.inHand || c.wait > 0 || (game !== 'tienlen' && c.h !== focus)) continue;
+    vA.copy(c.tp).applyMatrix4(camera.matrixWorldInverse); // chỗ lá bài sẽ nằm, không phải chỗ đang bay
+    vA.x -= CW * c.ts / 2; vA.y += CH * c.ts / 2;
+    vA.applyMatrix4(camera.projectionMatrix);
+    if ((vA.x * .5 + .5) * innerWidth < x) top = Math.min(top, (.5 - vA.y * .5) * innerHeight);
+  }
+  return top;
 }
 
 const dummy = new THREE.Object3D();
@@ -982,6 +1057,8 @@ export function start(onFrame) {
     for (const c of lobbyCards) c.update(dt);
     for (const c of leaving) { c.update(dt); if (clock > c.dieAt) { c.dispose(); leaving.delete(c); } }
 
+    updateAim();
+    updateBlows();
     updateTossed(dt);
     bits.update(dt, clock);
     for (let i = flying.length - 1; i >= 0; i--) {

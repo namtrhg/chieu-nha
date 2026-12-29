@@ -1,6 +1,6 @@
 import * as view from './scene.js';
 import * as sound from './sound.js';
-import { EMOTES, PUNISH, QUICK, THROWS, chatSound, handSound, moveSounds, quip, resultSound, titles } from '/shared/fun.js';
+import { EMOTES, PANDA, PUNISH, QUICK, THROWS, chatSound, handSound, moveSounds, quip, resultSound, titles } from '/shared/fun.js';
 import { GAMES, NOTES, STAKES, MAX_BET, MAX_CARDS, MAX_DOORS, MAX_PLAYERS, PLAYER_MIN, DEALER_MIN, canCheck, rankOf, suitOf } from '/shared/rules.js';
 import { beats, combo, moves, suggest } from '/shared/tienlen.js';
 
@@ -98,11 +98,13 @@ function receive(m) {
   else if (m.t === 'book') { book = m; if ($('book').open) renderBook(); }
   else if (m.t === 'chat') onChat(m);
   else if (m.t === 'notice') onNotice(m);
-  else if (m.t === 'throw') view.toss(m.from, m.to, m.item);
+  else if (m.t === 'panda') { const show = () => m.list.forEach(([id, ...face]) => panda(id, face)); if (m.late) afterDeal(1.6, show); else show(); }
+  else if (m.t === 'throw') view.toss(m.from, m.to, m.item, m.panda);
   else if (m.t === 'gang') view.gang(m.to, m.item);
   else if (m.t === 'emote') onEmote(m);
   else if (m.t === 'walk') onWalk(m);
   else if (m.t === 'jump') view.jump(m.id);
+  else if (m.t === 'kick') { view.kick(m.from, m.to, m.panda); if (!m.to) panda(m.from, m.panda); }
   else if (m.t === 'error') {
     if (m.gone) { session = null; toLobby(state ? m.text : ''); }
     else { lobbyError(m.text); const s = ws; ws = null; s?.close(); }
@@ -293,7 +295,9 @@ function act(msg) {
 
 function statusText() {
   const s = state, m = me(), boss = s.bankerId === s.me, banker = nameOf(s.bankerId);
-  if (s.phase === 'waiting' && view.roaming()) return matchMedia('(hover: hover) and (pointer: fine)').matches ? 'W A S D để đi, Space để nhảy, bấm một người để soi' : 'Chạm một người để soi gần';
+  const aimed = s.phase === 'waiting' && view.roaming() && s.players.find((p) => p.id === view.aiming());
+  if (aimed) return `Đang nhắm ${aimed.name}${view.canKick() ? ', đá được rồi!' : ', lại gần để đá'}`;
+  if (s.phase === 'waiting' && view.roaming()) return matchMedia('(hover: hover) and (pointer: fine)').matches ? 'W A S D để đi, bấm một người để ném, lại gần để đá' : 'Chạm một người để ném, lại gần để đá';
   if (s.phase === 'waiting') return s.players.length < 2 ? 'Rủ thêm bạn hoặc thêm máy để chơi' : `${GAMES[s.game].name}: đủ người rồi, bắt đầu thôi`;
   if (s.phase === 'result') return s.nextGame !== s.game ? `Ván sau chơi ${GAMES[s.nextGame].name}` : 'Ván mới sắp bắt đầu';
   if (!m.inRound && view.roaming()) return 'Ván mới sẽ tự về ghế';
@@ -424,7 +428,60 @@ function onWalk({ id, to }) {
   view.stroll(id, to);
   if (changed) { renderTags(); if (view.roaming()) renderHud(); }
 }
-function poke(id) { if (view.roaming()) view.inspect(id); else openToss(id); }
+/** Chạm vào ai: đang đi thì ném luôn món đang cầm, đang ngồi thì mở bảng chọn món. */
+function poke(id) {
+  if (!view.roaming()) return openToss(id);
+  view.setAim(id);
+  throwHeld(id);
+}
+let holding = Object.hasOwn(THROWS, localStorage.getItem('holding') || '') ? localStorage.getItem('holding') : 'dep'; // món đang cầm
+let bagBox = null, thrownAt = -1e4, kickedAt = -1e4;
+const REST = 880; // nghỉ giữa hai lần ném, hai cú đá; dài hơn mức của máy chủ một chút
+const rest = (cls) => $('actions').querySelector(cls)?.animate([{ opacity: .4 }, { opacity: 1 }], REST);
+function throwHeld(id = view.aiming()) {
+  if (!id || !view.roaming() || performance.now() - thrownAt < REST) return;
+  thrownAt = performance.now();
+  send({ t: 'throw', id, item: holding });
+  rest('.throw');
+}
+function kick() {
+  if (!view.roaming() || performance.now() - kickedAt < REST) return;
+  kickedAt = performance.now();
+  const id = view.inspecting() ? null : view.aiming();
+  roamAt = 0; tellRoam(); // máy chủ đo tầm chân theo chỗ đứng mới nhất
+  send({ t: 'kick', id: view.canKick() ? id : null });
+  rest('.kick');
+}
+function look() { view.inspect(view.inspecting() ? null : view.aiming()); }
+function hold(kind) {
+  holding = kind;
+  localStorage.setItem('holding', kind);
+  paintBag();
+}
+function paintBag() {
+  for (const b of bagBox?.children || []) {
+    b.setAttribute('aria-pressed', b.dataset.kind === holding);
+    if (b.dataset.kind === holding && bagBox.isConnected) bagBox.scrollLeft = b.offsetLeft - (bagBox.clientWidth - b.offsetWidth) / 2;
+  }
+  const name = $('actions').querySelector('.throw small');
+  if (name) name.textContent = THROWS[holding];
+}
+/** Hàng đồ để chọn món cầm trên tay; dựng một lần rồi dùng lại. */
+function bag() {
+  if (bagBox) return bagBox;
+  bagBox = el('div', 'bag');
+  bagBox.setAttribute('role', 'group'); bagBox.setAttribute('aria-label', 'Món đang cầm');
+  const kinds = Object.keys(THROWS);
+  view.thumbs(kinds).forEach((pic, i) => {
+    const b = el('button');
+    b.type = 'button'; b.dataset.kind = kinds[i]; b.title = THROWS[kinds[i]]; b.setAttribute('aria-label', THROWS[kinds[i]]);
+    b.append(pic);
+    if (i < 9) b.append(el('kbd', '', i + 1));
+    b.onclick = () => { hold(kinds[i]); b.blur(); };
+    bagBox.append(b);
+  });
+  return bagBox;
+}
 function nextPerson(id) {
   const list = state.players, i = list.findIndex((p) => p.id === id);
   for (let k = 1; k < list.length; k++) { const p = list[(i + k) % list.length]; if (p.id !== state.me) return p.id; }
@@ -449,15 +506,16 @@ function personCard(p) {
 }
 function roamItems(items, btn) {
   const p = state.players.find((q) => q.id === view.inspecting());
+  items.push({ bag: true });
   if (!p) return items.push({ steer: true });
   items.push(personCard(p));
   btn('Lùi ra', () => view.inspect(null));
   if (state.players.length > 2) btn('Người kế', () => view.inspect(nextPerson(p.id)));
-  btn('Ném đồ', () => openToss(p.id), { primary: true, off: p.left });
+  btn('Ném', () => throwHeld(p.id), { primary: true, off: p.left });
 }
-/** Cần gạt và nút nhảy; actionKey không đổi khi đang đi nên ngón tay đang giữ không bị hụt. */
+/** Cần gạt và cụm nút; actionKey không đổi khi đang đi nên ngón tay đang giữ không bị hụt. */
 function steerPad() {
-  const pad = el('div', 'stick'), knob = el('i'), up = el('button', 'jump', 'Nhảy');
+  const pad = el('div', 'stick'), knob = el('i'), acts = el('div', 'acts');
   pad.append(knob);
   pad.setAttribute('role', 'img');
   pad.setAttribute('aria-label', 'Cần gạt để đi, hoặc dùng phím W A S D');
@@ -475,10 +533,18 @@ function steerPad() {
   pad.onpointerdown = (e) => { if (finger != null) return; finger = e.pointerId; pad.setPointerCapture(finger); move(e); };
   pad.onpointermove = move;
   pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = stop;
-  pad.oncontextmenu = up.oncontextmenu = (e) => e.preventDefault(); // giữ lâu trên điện thoại
-  up.onpointerdown = hopUp;
-  up.onclick = (e) => { if (!e.detail) hopUp(); }; // bấm bằng bàn phím
-  return [pad, up];
+  pad.oncontextmenu = acts.oncontextmenu = (e) => e.preventDefault(); // giữ lâu trên điện thoại
+  for (const [cls, text, key, fn] of [['throw primary', 'Ném', 'E', () => throwHeld()], ['kick', 'Đá', 'F', kick], ['jump', 'Nhảy', '', hopUp], ['look', 'Soi', 'Q', look]]) {
+    const b = el('button', cls, text);
+    b.type = 'button';
+    if (cls === 'throw primary') b.append(el('small', '', THROWS[holding]));
+    if (key) b.append(el('kbd', '', key));
+    // chạm là ăn ngay, tay kia vẫn giữ cần gạt; riêng Soi đổi cả cụm nút nên chờ nhấc tay
+    if (fn !== look) b.onpointerdown = (e) => { if (!e.button) fn(); };
+    b.onclick = (e) => { if (fn === look || !e.detail) fn(); if (e.detail) b.blur(); };
+    acts.append(b);
+  }
+  return [pad, acts];
 }
 function hopUp() { if (view.roaming() && view.jump()) send({ t: 'jump' }); }
 // theo vị trí phím (e.code) để bộ gõ tiếng Việt hay Caps Lock không làm lệch
@@ -498,8 +564,21 @@ addEventListener('keydown', (e) => {
     if (e.target.closest?.('button')?.matches(':focus-visible')) return; // đang chọn nút bằng phím Tab
     e.preventDefault();
     hopUp();
-  } else if (e.key === 'Escape' && !tossAt) { if (view.inspecting()) view.inspect(null); else toggleRoam(); }
+  } else if (e.code === 'KeyE') throwHeld(); // giữ phím thì ném liên tục
+  else if (e.code === 'KeyF') kick();
+  else if (e.code === 'KeyQ') { if (!e.repeat) look(); }
+  else if (/^Digit[1-9]$/.test(e.code)) hold(Object.keys(THROWS)[e.code[5] - 1]);
+  else if (e.key === 'Escape' && !tossAt) { if (view.inspecting()) view.inspect(null); else toggleRoam(); }
 }, { capture: true });
+let rolled = 0;
+$('scene').addEventListener('wheel', (e) => { // lăn chuột để đổi món
+  if (!view.roaming()) return;
+  rolled += e.deltaY;
+  if (Math.abs(rolled) < 60) return;
+  const kinds = Object.keys(THROWS);
+  hold(kinds[(kinds.indexOf(holding) + Math.sign(rolled) + kinds.length) % kinds.length]);
+  rolled = 0;
+}, { passive: true });
 addEventListener('keyup', (e) => { if (held.has(e.code)) drive(e.code, false); });
 addEventListener('blur', letGo);
 addEventListener('focusin', (e) => { if (e.target.closest('input, dialog')) letGo(); });
@@ -597,6 +676,7 @@ function renderHud() {
   actionKey = key;
   const scrolled = $('actions').querySelector('.picks.wrap')?.scrollLeft || 0;
   $('actions').replaceChildren(...items.flatMap((it) => {
+    if (it.bag) return bag();
     if (it.steer) return steerPad();
     if (it.card) {
       const box = el('div', 'card'), name = el('b', '', `${it.card} `), facts = el('div');
@@ -627,6 +707,7 @@ function renderHud() {
   }));
   const grid = $('actions').querySelector('.picks.wrap');
   if (grid) grid.scrollLeft = scrolled;
+  if (roam) paintBag();
   view.setLift(grid ? grid.offsetHeight + 8 : 0);
 }
 
@@ -699,11 +780,11 @@ function renderTags() {
     let t = tags.get(p.id);
     if (!t) {
       const root = el('div', 'tag');
-      t = { root, box: el('div', 'in'), bubble: el('div', 'bubble') };
+      t = { root, box: el('div', 'in'), bubble: el('div', 'bubble'), panda: el('div', 'panda') };
       t.box.setAttribute('role', 'button'); t.box.tabIndex = 0; t.box.title = 'Chạm để ném đồ';
       t.box.onclick = (e) => { if (!e.target.closest('button')) poke(p.id); };
       t.box.onkeydown = (e) => { if (e.target === t.box && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); poke(p.id); } };
-      root.append(t.bubble, t.box);
+      root.append(t.bubble, t.box, t.panda);
       $('labels').append(root);
       tags.set(p.id, t);
     }
@@ -767,6 +848,21 @@ function bubble(id, text) {
   clearTimeout(b.timer);
   b.timer = setTimeout(() => b.classList.remove('on'), 4500);
 }
+const pics = {}; // tải sẵn và giữ lại, để lúc bật là hiện ngay
+const pic = (name) => (pics[name] ??= Object.assign(new Image(), { alt: '', src: `/panda/${name}.jpg` }));
+Object.values(PANDA).flat().forEach(([name]) => pic(name));
+/** Mặt gấu trúc bật trước mặt một người. face = [ảnh, câu], máy chủ chọn nên cả bàn thấy giống nhau. */
+function panda(id, face) {
+  const box = id === state?.me ? $('myPanda') : tags.get(id)?.panda;
+  if (!box || !face) return;
+  box.replaceChildren(pic(face[0]).cloneNode(), el('b', '', face[1]));
+  box.classList.remove('on');
+  void box.offsetWidth; // chạy lại hiệu ứng bật
+  box.classList.add('on');
+  box.half = box.offsetWidth / 2 + 4; // chừa chỗ ở mép màn hình, xem view.start
+  clearTimeout(box.timer);
+  box.timer = setTimeout(() => box.classList.remove('on'), 3200);
+}
 function onEmote({ id, kind }) {
   const e = EMOTES[kind];
   if (!e || !state) return;
@@ -805,9 +901,9 @@ function openToss(id) {
   $('toss').hidden = false;
   const box = t.box.getBoundingClientRect(), own = $('toss').getBoundingClientRect();
   $('toss').style.left = `${Math.max(8, Math.min(innerWidth - own.width - 8, box.left + box.width / 2 - own.width / 2))}px`;
-  // đừng che mặt người bị ném: đặt trên nhãn, chật quá thì xuống dưới nhân vật
+  // đừng che mặt người bị ném: đặt trên nhãn, chật quá thì xuống dưới mặt gấu trúc
   const above = box.top - own.height - 8;
-  $('toss').style.top = `${above > 90 ? above : Math.min(innerHeight - own.height - 8, box.bottom + 84)}px`;
+  $('toss').style.top = `${above > 90 ? above : Math.min(innerHeight - own.height - 8, box.bottom + 122)}px`;
 }
 addEventListener('pointerdown', (e) => { if (tossAt && !e.target.closest('#toss, .tag')) closeToss(); }, { capture: true });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeToss(); });
@@ -819,6 +915,13 @@ function word(text, x, y, big) {
   const half = w.offsetWidth / 2 + 8; // người ngồi sát mép: đẩy chữ vào trong màn hình
   w.style.left = `${half * 2 > innerWidth ? innerWidth / 2 : Math.max(half, Math.min(innerWidth - half, x))}px`;
   setTimeout(() => w.remove(), 1200);
+}
+/** Chữ bật ra dưới thẻ tên một người. Người đó đang có mặt gấu trúc thì chữ nằm dưới nó, khỏi che mặt. */
+function wordOn(id, text) {
+  const t = tags.get(id);
+  if (!t) return;
+  const r = t.box.getBoundingClientRect();
+  word(text, r.left + r.width / 2, r.bottom + (t.panda.classList.contains('on') ? t.panda.offsetHeight + 24 : 34));
 }
 /** Vết văng: thân méo có tua, vài giọt bắn ra và chảy xuống. */
 function splat({ stain, core }) {
@@ -838,11 +941,11 @@ function onPunish(id, kind, fresh) {
   if (id === state?.me) { mark = kind; renderHud(); }
   if (!kind || fresh) return;
   sound.play({ lonoi: 'splat', nonrach: 'boing', muiheo: 'oink' }[kind]);
-  const r = tags.get(id)?.box.getBoundingClientRect();
   if (id === state?.me) word(`${PUNISH[kind]}!`, innerWidth / 2, innerHeight * .4, true);
-  else if (r) word(`${PUNISH[kind]}!`, r.left + r.width / 2, r.bottom + 34);
+  else wordOn(id, `${PUNISH[kind]}!`);
 }
-function onHit(id, h, giant) {
+function onHit(id, h, giant, face) {
+  setTimeout(() => panda(id, face), 650); // nhường chữ bật lên trước
   if (giant) word('Hội đồng!', innerWidth / 2, innerHeight * .28, true);
   if (id === state?.me) {
     word(h.word, innerWidth / 2, innerHeight * .42, true);
@@ -853,19 +956,19 @@ function onHit(id, h, giant) {
     s.style.left = `${25 + Math.random() * 50}%`; s.style.top = `${24 + Math.random() * 22}%`;
     $('words').append(s);
     setTimeout(() => s.remove(), 1500);
-  } else {
-    const r = tags.get(id)?.box.getBoundingClientRect();
-    if (r) word(h.word, r.left + r.width / 2, r.bottom + 34);
-  }
+  } else wordOn(id, h.word);
 }
 
 // ---------- linh tinh ----------
+/** Chờ lật bài xong mới làm, và chỉ khi vẫn còn ở bàn đó. */
+function afterDeal(sec, fn) {
+  const code = state?.code;
+  setTimeout(() => { if (state && state.code === code) fn(); }, 1000 * (sec + view.dealLeft()));
+}
 function onNotice(m) {
   const show = () => { toast(m.text); if (m.fx) sound.play(m.fx); if (m.say) setTimeout(() => sound.say(m.text), m.fx ? 1100 : 0); }; // tiếng động xong MC mới nói
   if (m.fx === 'chop') { view.shake(1); word('CHẶT!', innerWidth / 2, innerHeight * .4, true); buzz([60, 40, 120]); }
-  if (!m.late) return show();
-  const code = state?.code;
-  setTimeout(() => { if (state && state.code === code) show(); }, 1000 * (2.6 + view.dealLeft())); // sau tiếng thắng thua
+  if (m.late) afterDeal(2.6, show); else show(); // sau tiếng thắng thua
 }
 let toastTimer;
 function toast(text, ms = 2800) {
@@ -913,7 +1016,7 @@ sound.onVoices(paintSettings);
 paintSettings();
 document.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => $(b.dataset.open).showModal(); });
 
-view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard, onPoke: openToss, onInspect: () => { closeToss(); if (state) renderHud(); }, onHit, onPunish });
+view.setHooks({ sound: sound.play, onPeel: (n) => { peeled = n; if (state) { hearHands(); nextDoor(); renderHud(); renderTags(); } }, onTap: tapCard, onPoke: poke, onInspect: () => { closeToss(); if (state) renderHud(); }, onHit, onPunish });
 await Promise.race([
   Promise.all([document.fonts.load('700 58px Phudu', 'AJQK0123456789'), document.fonts.ready]),
   new Promise((r) => setTimeout(r, 2500)),
@@ -925,17 +1028,32 @@ view.start(() => {
   if (state) tellRoam();
   view.eachHead((id, x, y) => {
     const t = tags.get(id);
-    if (!t || (view.roaming() && (x < -20 || x > innerWidth + 20))) return; // đi dạo thì có người nằm ngoài khung hình
+    if (!t) return;
+    const meme = t.panda.classList.contains('on');
+    if (view.roaming() && (x < -20 || x > innerWidth + 20) && !meme && id !== view.aiming()) return; // đi dạo thì có người nằm ngoài khung hình; người đang nhắm thì nhãn bám mép
     seen.add(t);
     if (!t.top) {
       t.w = t.box.offsetWidth; t.h = t.box.offsetHeight;
       t.top = $('timer').getBoundingClientRect().bottom + 6 + t.h; // không đè lên dòng trạng thái
     }
-    const edge = Math.min(56, t.w / 2 + 4);
+    const edge = Math.max(meme ? t.panda.half : 0, Math.min(56, t.w / 2 + 4));
     spots.push({ t, x: Math.min(innerWidth - edge, Math.max(edge, x)), y: Math.max(t.top, y) });
   });
   for (const t of tags.values()) t.root.classList.toggle('away', !seen.has(t));
-  for (const [id, t] of tags) t.root.classList.toggle('near', id === view.inspecting()); // tên đã có trên thẻ soi
+  const own = $('myPanda');
+  if (own.classList.contains('on')) { // mặt gấu trúc của mình: đang cầm bài thì đứng trên bài, không che lá nào
+    const over = Math.max(0, own.parentElement.getBoundingClientRect().top - view.handTop(156));
+    own.classList.toggle('up', over > 0);
+    own.style.bottom = `calc(100% + ${over + 8}px)`;
+  }
+  for (const [id, t] of tags) {
+    t.root.classList.toggle('near', id === view.inspecting()); // tên đã có trên thẻ soi
+    t.root.classList.toggle('aim', id === view.aiming());
+  }
+  if (view.roaming()) {
+    $('actions').querySelector('.kick')?.classList.toggle('ready', view.canKick());
+    if (state && $('statusText').textContent !== statusText()) $('statusText').textContent = statusText(); // tên người đang nhắm đổi theo bước chân
+  }
   // người ngồi gần giữ chỗ, nhãn của người ngồi xa hơn né lên trên
   spots.sort((a, b) => b.y - a.y).forEach((a, i) => {
     for (const b of spots.slice(0, i)) {

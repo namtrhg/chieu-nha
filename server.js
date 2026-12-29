@@ -20,8 +20,9 @@ const MOUNTS = {
 };
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg',
+  '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg',
 };
+const PACKED = /^(font|audio|image\/jpeg)/; // đã nén sẵn và ít khi đổi
 const MAX_ROOMS = 500;
 const MAX_CONNECTIONS = 2000;
 const MAX_LISTED = 50; // số bàn hiện ở sảnh
@@ -56,10 +57,10 @@ async function serveStatic(req, res) {
     let body = await readFile(file);
     const headers = {
       'Content-Type': type,
-      'Cache-Control': mount.startsWith('/vendor') || type === 'audio/mpeg' ? 'public, max-age=86400' : 'no-cache',
+      'Cache-Control': mount.startsWith('/vendor') || PACKED.test(type) ? 'public, max-age=86400' : 'no-cache',
       'X-Content-Type-Options': 'nosniff',
     };
-    if (!/^(font|audio)\//.test(type)) { // đã nén sẵn
+    if (!PACKED.test(type)) {
       headers.Vary = 'Accept-Encoding';
       if (/\bgzip\b/.test(req.headers['accept-encoding'])) {
         body = await compress(file, body);
@@ -100,7 +101,7 @@ export function createGame({ times = {} } = {}) {
       const seated = r.players.filter((p) => !p.left);
       return {
         code: r.code, game: r.nextGame, host: r.host.name, playing: r.phase !== 'waiting',
-        people: seated.filter((p) => !p.bot).length, bots: seated.filter((p) => p.bot).length,
+        people: seated.filter((p) => p.ws).length, bots: seated.filter((p) => p.bot).length,
         seats: seatsOf(r.nextGame), full: r.players.length >= seatsOf(r.nextGame),
       };
     }).sort((a, b) => a.full - b.full || b.people - a.people).slice(0, MAX_LISTED);
@@ -150,7 +151,7 @@ export function createGame({ times = {} } = {}) {
       if (!player) {
         if (m.t === 'resume') {
           const r = rooms.get(clean(m.code, 8));
-          const p = r?.players.find((q) => !q.bot && !q.left && q.token === m.token);
+          const p = r?.back(m.token);
           if (!p) return fail('Bàn cũ đã đóng.', true);
           room = r; player = p;
           joined();
@@ -163,7 +164,7 @@ export function createGame({ times = {} } = {}) {
         let target;
         if (m.mode === 'create') target = newRoom(m.open === true, game);
         else if (m.mode === 'quick') {
-          target = [...rooms.values()].find((r) => r.isPublic && r.nextGame === game && r.players.length < seatsOf(game)) || newRoom(true, game);
+          target = [...rooms.values()].find((r) => r.isPublic && r.host?.ws && r.nextGame === game && r.players.length < seatsOf(game)) || newRoom(true, game);
         } else {
           target = rooms.get(clean(m.code, 8).toUpperCase());
           if (!target) return fail('Không có bàn với mã này. Kiểm tra lại mã hoặc tạo bàn mới.');
@@ -175,6 +176,7 @@ export function createGame({ times = {} } = {}) {
         joined();
         room.broadcast();
         room.sendBook(player);
+        room.panda([[player.id, 'vao']]);
         return;
       }
 
@@ -203,6 +205,7 @@ export function createGame({ times = {} } = {}) {
         case 'emote': return room.emote(player, m.kind);
         case 'walk': return room.walk(player, m.at, m.r);
         case 'jump': return room.jump(player);
+        case 'kick': return room.kick(player, m.id);
         case 'throw': return room.toss(player, m.id, m.item);
         case 'leave': {
           const r = room, p = player;
@@ -212,7 +215,7 @@ export function createGame({ times = {} } = {}) {
       }
     }
 
-    ws.on('close', () => player && room.disconnect(player, ws));
+    ws.on('close', (code) => player && room.disconnect(player, ws, code === 1001)); // 1001: đóng tab hay tải lại trang
   });
 
   const beat = setInterval(() => {
@@ -221,7 +224,7 @@ export function createGame({ times = {} } = {}) {
       ws.alive = false;
       ws.ping();
     }
-  }, 15000);
+  }, 10000);
   server.on('close', () => clearInterval(beat));
 
   // Tắt êm khi host triển khai bản mới: báo người chơi, đóng kết nối, ngừng nhận khách.

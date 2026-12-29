@@ -90,6 +90,7 @@ const FILES = {
   getout: [['get-out', .4]],
   fahh: [['fahh-pump', .6]],
   gay: [['gay', .55]],
+  omg: [['omg-wow', .75]],
   rimshot: [['ba-dum-tss-and-crickets-431813', .5]],
   boing: [['boing-540790', .85]],
   bonk: [['bonk-573047', .9]],
@@ -188,6 +189,9 @@ const SOUNDS = {
   fahh: () => { noise(.12, 3500, .6); slide([[0, 330], [.15, 420], [1.2, 260]], { at: .06, gain: .8, wobble: [9, 14], formant: [800, 1250, 2600] }); },
   /** Tiếng ngân vang rồi tắt dần. */
   gay: () => slide([[0, 240], [.12, 330], [1.6, 300]], { gain: .7, wobble: [5, 8], formant: [500, 1900, 2500] }),
+  /** "Oh my god! Wow!" */
+  omg: () => [[0, .32, 600, 240], [.38, .26, 410, 340], [.9, .75, 550, 400], [2, .8, 680, 330]].forEach(([at, dur, from, to], i) =>
+    slide([[0, from], [dur, to]], { at, gain: .7, wobble: [7, 10], formant: i < 3 ? [750, 1200, 2600] : [550, 950, 2400] })),
   /** Chút chít khi bỏ lượt. */
   squeak: () => slide([[0, 900], [.06, 1500], [.16, 1000]], { gain: .1, type: 'sine' }),
   /** Còi trượt: sắp hết bài. */
@@ -200,6 +204,8 @@ const SOUNDS = {
   drop: () => slide([[0, 1900], [.65, 260]], { gain: .16, type: 'sine', wobble: [8, 25] }),
   /** Dép vả cái chát. */
   slap: () => { noise(.07, 1900, 3.2); noise(.12, 700, 2.2); tone(190, 0, .14, .32, 'sine'); },
+  /** Đá trúng mông cái bốp. */
+  kick: () => { slide([[0, 240], [.06, 95], [.22, 55]], { gain: .5, type: 'sine' }); noise(.06, 1200, 2.4); noise(.14, 420, 1.4, .01); },
   /** Cà chua nát bét. */
   splat: () => { noise(.09, 500, 1.5); noise(.35, 1300, .5, .05, 2); slide([[0, 380], [.08, 120], [.22, 70]], { gain: .3, type: 'sine' }); },
   /** Trứng vỡ rồi chảy. */

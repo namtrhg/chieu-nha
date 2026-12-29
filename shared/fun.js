@@ -8,7 +8,7 @@ const pick = (list, rnd) => list[Math.floor(rnd() * list.length)];
 export const QUICK = [
   { text: 'Há há há!', fx: 'laugh' }, { text: 'Bủm!', fx: 'fart' }, { text: 'Te tò te…', fx: 'trombone' }, { text: 'Ụt ịt!', fx: 'oink' },
   { text: 'Cốc đầu nè!', fx: 'bonk' }, { text: 'Ba đùm chát!', fx: 'rimshot' }, { text: 'Hay lắm!', fx: 'cheer' }, { text: 'Im re vậy?', fx: 'crickets' },
-  { text: 'Get out!', fx: 'getout' }, { text: 'Phaaaa!', fx: 'fahh' }, { text: 'Gay!', fx: 'gay' },
+  { text: 'Get out!', fx: 'getout' }, { text: 'Phaaaa!', fx: 'fahh' }, { text: 'Gay!', fx: 'gay' }, { text: 'OMG wow!', fx: 'omg' },
   { text: 'Đập bàn!', fx: 'slam' }, { text: 'Dzô dzô!', fx: 'clink' },
   { text: 'Nặn đi!' }, { text: 'Đen thôi, đỏ quên đi' }, { text: 'Nhanh lên nào' }, { text: 'Nhà cái run chưa?' },
 ];
@@ -18,7 +18,7 @@ export const chatSound = (text) => QUICK.find((q) => q.text === text)?.fx;
 export function handSound(game, cards) {
   const h = GAMES[game].evaluate(cards);
   if (h.bust) return 'fart';
-  if (h.special || h.kind === 2) return 'cheer'; // sáp, 10 điểm, xì dách, xì bàng, ngũ linh
+  if (h.special || h.kind === 2) return 'omg'; // sáp, 10 điểm, xì dách, xì bàng, ngũ linh
   if (game === 'bacay' && h.points === 1) return 'fart';
   return null;
 }
@@ -45,6 +45,7 @@ export function moveSounds(prev, s) {
 export function resultSound(s, rnd = Math.random) {
   const m = s.players.find((p) => p.id === s.me);
   if (!m?.inRound) return null;
+  if (/trắng/.test(m.hands[0].label)) return 'omg'; // có người tới trắng: thắng thua gì cũng há hốc
   if (!m.delta) return 'crickets';
   const bets = s.players.filter((p) => p.inRound && p.bet).map((p) => p.bet);
   const big = Math.abs(m.delta) >= 3 * (m.bet || Math.min(...bets));
@@ -68,6 +69,7 @@ const BOT_LINES = {
   lose: ['Ơ kìa…', 'Bài gì kỳ vậy trời', 'Thôi, mai ăn mì gói', 'Ván này nháp thôi', 'Ai mượn chia bài vậy?', 'Te tò te…', 'Đen như mực luôn'],
   hit: ['Á đau!', 'Ai ném đó?', 'Mới gội đầu mà!', 'Chờ đó nha!', 'Trúng mắt tui rồi', 'Áo này mới mua đó!'],
   stink: ['Thúi quá trời!', 'Ẹ, ai chơi dơ vậy?', 'Trời ơi, mới tắm xong!', 'Bịt mũi lại bà con ơi!'],
+  kick: ['Ui da, cái mông!', 'Ai đá tui đó?', 'Bay luôn hàm răng!', 'Trọng tài đâu, thẻ đỏ!', 'Đá nhẹ thôi trời!'],
   love: ['Trời ơi, ngại quá', 'Cảm ơn nha!', 'Dzô dzô!', 'Thương quá đi'],
   chopped: ['Heo của tui!', 'Trời ơi con heo!', 'Nuôi heo cả ván đó…', 'Ác quá vậy!'],
 };
@@ -125,5 +127,53 @@ export function quip(delta, bet, rnd = Math.random) {
   return pick(big ? ['Cháy túi!', 'Bay cái xe rồi!'] : ['Xui thôi, làm lại', 'Mất tô phở', 'Của đi thay người'], rnd);
 }
 
+// ---------- mặt gấu trúc ----------
+/** Tâm trạng -> các cặp [ảnh trong public/panda, câu]. Máy chủ chọn rồi gửi cho cả bàn, để ai cũng thấy cùng một mặt. */
+export const PANDA = {
+  vao: [['hai', 'Hai ~']],
+  thang: [['oke', 'Ô kê la'], ['deu', 'Dễ như ăn kẹo'], ['hai', 'Ngại quá, lại ăn']],
+  dam: [['deu', 'Đại gia đây'], ['oke', 'Tiền nhiều để làm gì'], ['deu', 'Đẳng cấp nó khác']],
+  thua: [['hettien', 'Tôi không có tiền'], ['khoc', 'Tiền chợ của tui'], ['chui', 'Thôi im cmn đi, đồ nhiều tiền'], ['khoc', 'Vợ biết là chết']],
+  chay: [['phuba', 'Phú bà, xin hãy bao nuôi tôi'], ['khoc', 'Bán xe đi bộ'], ['hettien', 'Tôi không có tiền'], ['lay', 'Cho xin lại tiền xe']],
+  dau: [['chui', 'Đứa nào ném?'], ['khoc', 'Đau nha'], ['hettien', 'U đầu rồi']],
+  thoi: [['khoc', 'Cay mắt quá'], ['chui', 'Mùi gì vậy trời'], ['lay', 'Tha cho tui, thối quá']],
+  yeu: [['hai', 'Ngại quá à'], ['lay', 'Đội ơn nha'], ['phuba', 'Nữa đi, đừng ngại']],
+  vang: [['chui', 'Ai đá tui?'], ['khoc', 'Gãy lưng rồi'], ['lay', 'Tha cho tui']],
+  hut: [['lay', 'Xin lỗi, đá hụt'], ['deu', 'Hù thôi mà']],
+  chat: [['deu', 'Chặt nè con'], ['oke', 'Cho xin con heo']],
+  gianh: [['deu', 'Còn đúng 1 lá'], ['oke', 'Sắp về rồi nha']],
+  ngu: [['lay', 'Cho xin thêm giờ'], ['hettien', 'Đang tính, đừng hối'], ['chui', 'Im để tui tính']],
+  lag: [['khoc', 'Mạng cùi bắp'], ['hettien', 'Tôi không có mạng']],
+  ve: [['hai', 'Tui về rồi nè'], ['oke', 'Nhớ tui không?']],
+};
+
+/** Trúng món gì thì tâm trạng đó. */
+export const pandaHit = (item) => (kindly(item) ? 'yeu' : smelly(item) ? 'thoi' : 'dau');
+
+/** Hết ván, ai ăn ai thua đều có mặt: [[id, tâm trạng]]. */
+export function pandaResult(players) {
+  const stake = Math.min(...players.filter((p) => p.bet).map((p) => p.bet)); // cái không đặt cược: so với mức nhỏ nhất
+  return players.filter((p) => p.delta).map((p) => {
+    const big = Math.abs(p.delta) >= 3 * (p.bet || stake);
+    return [p.id, p.delta > 0 ? (big ? 'dam' : 'thang') : big ? 'chay' : 'thua'];
+  });
+}
+
 /** Người đi dạo đứng cách tâm bàn trong khoảng này: ngoài lưng người ngồi, trong tường phòng. */
 export const WALK_NEAR = 5.5, WALK_FAR = 13;
+
+/** Góc của ghế thứ k tính từ ghế của người đang nhìn (góc 0), bàn n người. */
+export function seatAngle(k, n) {
+  if (k <= 0) return 0;
+  if (k >= n) return Math.PI * 2;
+  if (n < 3) return Math.PI;
+  const start = Math.max((52 * Math.PI) / 180, (Math.PI * 2) / n);
+  return start + ((Math.PI * 2 - 2 * start) * (k - 1)) / (n - 2);
+}
+/** Góc của người đi dạo: đã đi được `at` phần vòng bàn kể từ ghế thứ i. */
+export function walkAngle(i, at, n) {
+  const u = (i + at * n) % n, k = Math.floor(u);
+  return seatAngle(k, n) + (seatAngle(k + 1, n) - seatAngle(k, n)) * (u - k);
+}
+/** Ghế ngồi cách tâm bàn bao xa, và chân đá với tới bao xa. */
+export const SEAT_R = 4.35, KICK_REACH = 2.3;

@@ -26,7 +26,7 @@ const LOOKS = [
 /** Nhân vật chibi, mặt nhìn về phía -z cục bộ (tâm bàn). */
 export function makeAvatar(look) {
   const L = LOOKS[look % LOOKS.length];
-  const root = new THREE.Group();
+  const root = new THREE.Group(), whole = new THREE.Group(); // whole: cả người, lộn một vòng khi bị đá
   const body = new THREE.Group();
   const head = new THREE.Group();
   const shirt = mat(L.shirt), skin = mat(L.skin, { roughness: .6 }), hair = mat(L.hair ?? 0x1c1716), dark = mat(0x17110f, { roughness: .3 });
@@ -159,14 +159,16 @@ export function makeAvatar(look) {
     leg.position.set(s * .2, .12, 0);
     leg.add(mesh(new THREE.CapsuleGeometry(.13, .42, 4, 12), mat(0x2b3440), 0, -.3, 0), shoe);
     leg.visible = false;
-    root.add(leg);
+    whole.add(leg);
     return leg;
   });
-  root.add(body, stool);
+  whole.add(body);
+  root.add(whole, stool);
   root.scale.setScalar(1.05);
 
   const phase = look * 1.7;
-  let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9, crushAt = -9, act = null, actAt = 0, pace = 0, step = 0, leap = 0;
+  let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9, crushAt = -9, kickAt = -9, knockAt = -9, act = null, actAt = 0, pace = 0, step = 0, leap = 0;
+  const axis = new THREE.Vector3(1, 0, 0), waist = new THREE.Vector3(0, .9, 0);
   return {
     root,
     top: 2.3, // chỗ đặt nhãn tên
@@ -197,6 +199,10 @@ export function makeAvatar(look) {
       leap = air;
     },
     toss() { throwAt = now; },
+    /** Vung chân đá ra trước mặt. */
+    kick() { kickAt = now; },
+    /** Bị đá: văng lên lộn một vòng theo hướng (x, z) của chính nhân vật, rồi loạng choạng. */
+    knock(x, z) { axis.set(z, 0, -x).normalize(); knockAt = now; hitAt = now + .75; hitPower = .8; },
     talk(laugh) { talkUntil = now + 1.6; if (laugh) laughUntil = now + 2; },
     react(v, now) { mood = v; moodUntil = now + 5; },
     update(t) {
@@ -207,11 +213,18 @@ export function makeAvatar(look) {
       if (t < laughUntil) body.position.y = Math.abs(Math.sin(t * 16)) * .09;
       if (pace > .05) body.position.y += Math.abs(Math.sin(step)) * .1 * pace;
       legs.forEach((l, i) => { l.rotation.x = Math.sin(step + i * Math.PI) * .7 * pace + (i ? -.7 : .5) * leap; });
-      const h = t - hitAt, sway = h < 1.2 ? Math.sin(h * 13) * Math.exp(-h * 3.5) * hitPower : 0;
+      const h = t - hitAt, sway = h >= 0 && h < 1.2 ? Math.sin(h * 13) * Math.exp(-h * 3.5) * hitPower : 0;
       const w = t - throwAt, lean = w < .5 ? Math.sin(w / .5 * Math.PI) : 0;
       body.rotation.set(sway * .55 - lean * .35, lean * .5, sway * .2);
       const c = t - crushAt, flat = c < 2 ? (c < .9 ? .35 : 1 - .65 * Math.exp(-(c - .9) * 5) * Math.cos((c - .9) * 14)) : 1;
       body.scale.set(1 + (1 - flat) * .5, flat, 1 + (1 - flat) * .5);
+      const q = Math.min(1, (t - knockAt) / .75);
+      whole.quaternion.setFromAxisAngle(axis, Math.PI * 2 * q * q * (3 - 2 * q));
+      whole.position.copy(waist).applyQuaternion(whole.quaternion).negate().add(waist);
+      whole.position.y += 4 * q * (1 - q) * .9;
+      const f = (t - kickAt) / .42, boot = f < 1 ? Math.sin(f * Math.PI) : 0;
+      legs[1].rotation.x += 1.75 * boot; legs[1].scale.y = 1 + .5 * boot;
+      body.rotation.x += .4 * boot;
       const e = t - actAt;
       if (act && e > 3) act = null;
       const on = act ? Math.min(1, e * 5, (3 - e) * 5) : 0; // vào và ra êm
@@ -239,8 +252,8 @@ export function makeAvatar(look) {
         L0 = R0 = 1.75; wide = .5 + Math.sin(e * 18) * .15; tilt = Math.sin(e * 6) * .25;
       }
       const swing = Math.sin(step) * .5 * pace;
-      arms[0].rotation.set(L0 * on + swing + leap * 1.3, 0, wide * on + leap * .35); // thêm z âm: chụm tay vào, dương: dang ra
-      arms[1].rotation.set(R0 * on - swing + leap * 1.3, 0, -wide * on - leap * .35);
+      arms[0].rotation.set(L0 * on + swing + leap * 1.3, 0, wide * on + (leap + boot * 2) * .35); // thêm z âm: chụm tay vào, dương: dang ra
+      arms[1].rotation.set(R0 * on - swing + leap * 1.3, 0, -wide * on - (leap + boot * 2) * .35);
       const jaw = t < talkUntil ? 1 + Math.abs(Math.sin(t * 15)) * 1.6 : 1;
       smile.scale.y = jaw;
       stain.visible = t < stainUntil;

@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { GAMES, NOTES, STAKES, validBet, nextBanker, canCheck, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS, MAX_PLAYERS } from './shared/rules.js';
 import { TienLen, dealSize, suggest } from './shared/tienlen.js';
-import { EMOTES, GANG, THROWS, REVENGE, WALK_FAR, WALK_NEAR, botLine, kindly, mcLine, punished, smelly } from './shared/fun.js';
+import { EMOTES, GANG, KICK_REACH, PANDA, SEAT_R, THROWS, REVENGE, WALK_FAR, WALK_NEAR, botLine, kindly, mcLine, pandaHit, pandaResult, punished, seatAngle, smelly, walkAngle } from './shared/fun.js';
 
 const HISTORY = 200;
 // Tên máy kèm ngoại hình tương ứng trong public/avatars.js
@@ -13,14 +13,18 @@ export const DEFAULT_TIMES = {
   door: 15000, // xì dách: thêm giờ cho mỗi cửa từ cửa thứ hai
   check: 5000, // xì dách: thêm giờ cho cái với mỗi người phải xét từ người thứ hai
   deal: 2500,  // tiến lên: chờ chia xong mới tính giờ
-  grace: 300000, // điện thoại hay khoá màn hình: giữ chỗ 5 phút
+  grace: 30000, // rớt mạng: giữ ghế chừng này rồi mới gỡ, sau đó vẫn quay lại được (xem back)
+  bye: 5000,    // đóng hẳn tab: gỡ nhanh, chỉ chừa đủ lúc tải lại trang
+  keep: 300000, // cả bàn cùng rớt (chủ bàn khoá máy, sang Zalo gửi link): giữ bàn chừng này
   botBet: [800, 3000], botShow: [5000, 12000], botAct: [1200, 2600], botFun: [900, 2200],
   undo: 3000,   // cả bàn đặt xong: chờ chừng này mới chia, để ai lỡ tay còn đổi cược
   rebet: 10000, // đổi cược sát giờ: lần đầu được ít nhất chừng này để đặt lại
   toss: 800, // mỗi người ném cách nhau ít nhất chừng này
   gang: 5000, gangRest: 8000, // ném hội đồng: đủ người trong chừng này thì tính; một người nghỉ chừng này mới bị lần nữa
   jump: 400,   // hai lần nhảy cách nhau ít nhất chừng này
+  kick: 900,   // hai cú đá của một người cách nhau ít nhất chừng này
   emote: 2500, // mỗi người làm động tác cách nhau ít nhất chừng này
+  face: 1500,  // bị ném tới tấp: giữ một mặt gấu trúc ít nhất chừng này cho kịp đọc
 };
 const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', result: 'result' };
 const DEALT = ['peek', 'play', 'dealer', 'turn'];
@@ -42,6 +46,8 @@ export class Room {
     this.botTimers = new Set();
     this.funTimers = new Set();
     this.deck = [];
+    this.faces = {}; // tâm trạng -> mặt gấu trúc vừa dùng
+    this.gone = new Map(); // người bị gỡ vì mất kết nối: token -> { id, token, name, look }, để nhận lại đúng sổ
     this.book = new Map(); // sổ: id -> { id, name, bot, net, wins, losses }, giữ cả người đã rời bàn
     this.history = [];     // [{ n, game, banker, deltas: { id: số tiền } }]
   }
@@ -51,13 +57,13 @@ export class Room {
   get active() { return this.players.filter((p) => p.inRound); }
 
   // ---------- người chơi ----------
-  add({ name, ws = null, bot = false, look = 0 }) {
+  add({ name, ws = null, bot = false, look = 0, id = randomUUID().slice(0, 8), token = randomUUID() }) {
     if (this.players.length >= MAX_PLAYERS) return null;
     const used = new Set(this.players.map((p) => p.look));
     if (used.has(look)) look = [...Array(MAX_PLAYERS).keys()].find((i) => !used.has(i));
     const p = {
-      id: randomUUID().slice(0, 8), token: randomUUID(), name, ws, bot, look,
-      left: false, graceTimer: null, sat: 0, place: 9, tossed: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, punish: null, walk: null, ...this.blank(),
+      id, token, name, ws, bot, look,
+      left: false, graceTimer: null, lostAt: 0, sat: 0, place: 9, tossed: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, kicked: 0, faced: 0, punish: null, walk: null, ...this.blank(),
     };
     this.players.push(p);
     this.broadcast();
@@ -89,14 +95,39 @@ export class Room {
     if (old && old !== ws) old.close(4001, 'replaced');
     this.broadcast();
     this.sendBook(p);
+    if (!old) this.panda([[p.id, 've']]);
   }
 
-  disconnect(p, ws) {
+  disconnect(p, ws, closed = false) {
     if (p.ws !== ws || p.left) return;
     p.ws = null;
-    p.graceTimer = setTimeout(() => this.leave(p), this.times.grace);
+    p.lostAt = Date.now();
+    this.expire(p, closed ? this.times.bye : this.times.grace);
     this.broadcast();
+    this.panda([[p.id, 'lag']]);
     this.checkProgress();
+  }
+
+  /** Hết hạn thì gỡ người mất kết nối; không còn ai kết nối thì gỡ là mất bàn, nên chờ lâu hơn. */
+  expire(p, ms) {
+    p.graceTimer = setTimeout(() => {
+      if (!this.players.some((q) => q.ws) && Date.now() - p.lostAt < this.times.keep) return this.expire(p, ms);
+      this.gone.set(p.token, { id: p.id, token: p.token, name: p.name, look: p.look });
+      if (this.gone.size > 50) this.gone.delete(this.gone.keys().next().value);
+      this.leave(p);
+    }, ms);
+  }
+
+  /** Người cũ quay lại: còn ghế thì ngồi tiếp, bị gỡ rồi thì vào lại với đúng tên và sổ. null là không nhận ra hoặc hết ghế. */
+  back(token) {
+    const sitting = this.players.find((p) => !p.bot && p.token === token);
+    if (sitting && !sitting.left) return sitting;
+    const old = this.gone.get(token);
+    if (!old) return null;
+    if (sitting) sitting.left = false; // bài còn giữ tới hết ván
+    const p = sitting || this.add(old);
+    if (p) this.gone.delete(token);
+    return p;
   }
 
   leave(p) {
@@ -417,6 +448,8 @@ export class Room {
     this.setPhase('turn', () => this.autoTurn(p), extra);
     const [min, max] = this.times.botAct;
     if (p.bot || p.left) this.later([min + extra, max + extra], () => this.autoTurn(p));
+    const slow = Math.round(this.total * .75); // sắp hết giờ mà chưa đánh; đánh rồi thì setPhase xoá hẹn này
+    if (slow) this.later([slow, slow], () => this.panda([[p.id, 'ngu']]));
     this.broadcast();
     this.checkProgress();
   }
@@ -436,9 +469,13 @@ export class Room {
     const victim = this.players.find((q) => q.id === this.tl.trick?.by);
     const r = this.tl.play(p.id, cards);
     if (r.error) return this.send(p, { t: 'notice', text: r.error });
-    if (r.chop) this.notice(`${p.name} chặt bằng ${r.chop}!`, 'chop', { say: true });
-    if (r.chop) this.botSay(victim, 'chopped', 1);
+    if (r.chop) {
+      this.notice(`${p.name} chặt bằng ${r.chop}!`, 'chop', { say: true });
+      this.panda([[p.id, 'chat']]);
+      this.botSay(victim, 'chopped', 1);
+    }
     this.afterMove();
+    if (!r.chop && this.phase === 'turn' && p.hands[0].cards.length === 1) this.panda([[p.id, 'gianh']]);
   }
 
   pass(p) {
@@ -509,6 +546,7 @@ export class Room {
     this.setPhase('result', next);
     this.broadcast();
     this.sendBook();
+    this.panda(pandaResult(this.active.filter((p) => !p.left)), true);
     const line = mcLine(this.active.map((p) => ({ name: p.name, delta: p.delta, bet: p.bet, streak: this.book.get(p.id).streak, label: p.hands[0].label ?? this.tl?.label(p.id) ?? '' })));
     if (line) this.notice(line, null, { say: true, late: true });
     this.botGossip();
@@ -542,12 +580,35 @@ export class Room {
     for (const p of only ? [only] : this.players) this.send(p, msg);
   }
 
+  // ---------- mặt gấu trúc ----------
+  /** Mọi máy phải thấy giống nhau nên chọn ở đây: [ảnh, câu], xoay vòng cho khỏi lặp. */
+  face(mood) {
+    const all = PANDA[mood];
+    const k = this.faces[mood] = ((this.faces[mood] ?? randomInt(all.length)) + 1) % all.length;
+    return all[k];
+  }
+
+  /** Mặt đi kèm một cú ném hay cú đá, hiện lúc trúng; dồn dập quá thì để yên mặt đang có. */
+  react(p, mood) {
+    if (Date.now() - p.faced < this.times.face) return;
+    p.faced = Date.now();
+    return this.face(mood);
+  }
+
+  /** Bật mặt cho cả bàn cùng thấy. list: [[id, tâm trạng]]; late: chờ lật bài xong. */
+  panda(list, late) {
+    if (!list.length) return;
+    const msg = { t: 'panda', list: list.map(([id, mood]) => [id, ...this.face(mood)]), late };
+    for (const p of this.players) this.send(p, msg);
+  }
+
   // ---------- chọc ghẹo ----------
   toss(p, targetId, item) {
     const q = this.players.find((x) => x.id === targetId && !x.left);
     if (!q || q === p || !Object.hasOwn(THROWS, item) || Date.now() - p.tossed < this.times.toss) return;
     p.tossed = Date.now();
-    for (const x of this.players) this.send(x, { t: 'throw', from: p.id, to: q.id, item });
+    const panda = this.react(q, pandaHit(item));
+    for (const x of this.players) this.send(x, { t: 'throw', from: p.id, to: q.id, item, panda });
     this.gang(p, q, item);
     if (!q.bot || p.bot) return; // máy không đánh nhau với máy
     const others = this.players.filter((x) => x.bot && x !== q && !x.left);
@@ -594,6 +655,26 @@ export class Room {
     if (!p.walk || Date.now() - p.jumped < this.times.jump) return;
     p.jumped = Date.now();
     for (const x of this.players) if (x !== p) this.send(x, { t: 'jump', id: p.id });
+  }
+
+  /** Đá người ở gần, chỉ khi đang đi dạo. Ngoài tầm chân thì cả bàn thấy đá hụt (to = null). */
+  kick(p, targetId) {
+    if (!p.walk || Date.now() - p.kicked < this.times.kick) return;
+    p.kicked = Date.now();
+    const q = this.players.find((x) => x.id === targetId && x !== p && !x.left);
+    const hit = !!q && this.gap(p, q) <= KICK_REACH + 1.4; // chỗ đứng báo về trễ một chút nên nới tầm
+    const panda = hit ? this.react(q, 'vang') : this.react(p, 'hut');
+    for (const x of this.players) this.send(x, { t: 'kick', from: p.id, to: hit ? q.id : null, panda });
+    if (!hit || !q.bot) return;
+    this.botSay(q, 'kick', .6);
+    if (randomInt(100) < 45) this.forFun(q, () => this.toss(q, p.id, REVENGE[randomInt(REVENGE.length)]));
+  }
+  /** Khoảng cách từ p tới q, đo theo cách xếp ghế trên máy của p. */
+  gap(p, q) {
+    const n = this.players.length, i = (this.players.indexOf(q) - this.players.indexOf(p) + n) % n;
+    const [ra, a] = [p.walk[1], walkAngle(0, p.walk[0], n)];
+    const [rb, b] = q.walk ? [q.walk[1], walkAngle(i, q.walk[0], n)] : [SEAT_R, seatAngle(i, n)];
+    return Math.sqrt(ra * ra + rb * rb - 2 * ra * rb * Math.cos(a - b));
   }
 
   /** Chuyện vui của máy, chạy riêng để qua ván mới cũng không bị huỷ. */
