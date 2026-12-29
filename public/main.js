@@ -106,6 +106,7 @@ function receive(m) {
   else if (m.t === 'walk') onWalk(m);
   else if (m.t === 'hold') onHold(m);
   else if (m.t === 'jump') view.jump(m.id);
+  else if (m.t === 'zap') { view.zap(m.from, m.to, m.panda); if (!m.to) panda(m.from, m.panda); }
   else if (m.t === 'kick') { view.kick(m.from, m.to, m.panda); if (!m.to) panda(m.from, m.panda); }
   else if (m.t === 'error') {
     if (m.gone) { session = null; toLobby(state ? m.text : ''); }
@@ -298,7 +299,7 @@ function act(msg) {
 function statusText() {
   const s = state, m = me(), boss = s.bankerId === s.me, banker = nameOf(s.bankerId);
   const aimed = s.phase === 'waiting' && view.roaming() && s.players.find((p) => p.id === view.aiming());
-  if (aimed) return `Đang nhắm ${aimed.name}${view.canKick() ? ', đá được rồi!' : ', lại gần để đá'}`;
+  if (aimed) return `Đang nhắm ${aimed.name}${view.canKick() ? ', đá hay chích được rồi!' : view.canZap() ? ', chích được rồi!' : ', lại gần để đá, chích'}`;
   if (s.phase === 'waiting' && view.roaming()) return matchMedia('(hover: hover) and (pointer: fine)').matches ? 'W A S D để đi, bấm một người để ném, lại gần để đá' : 'Chạm một người để ném, lại gần để đá';
   if (s.phase === 'waiting') return s.players.length < 2 ? 'Rủ thêm bạn hoặc thêm máy để chơi' : `${GAMES[s.game].name}: đủ người rồi, bắt đầu thôi`;
   if (s.phase === 'result') return s.nextGame !== s.game ? `Ván sau chơi ${GAMES[s.nextGame].name}` : 'Ván mới sắp bắt đầu';
@@ -410,9 +411,9 @@ let roamSent = null, roamAt = 0; // chỗ đứng đã báo cho cả bàn, và l
 function tellRoam() {
   tellHold();
   const at = canRoam() ? view.roamSpot() : null, now = performance.now();
-  if (now - roamAt < 200 || at === roamSent || (at && roamSent && Math.abs(at[0] - roamSent[0]) < .001 && Math.abs(at[1] - roamSent[1]) < .03)) return;
+  if (now - roamAt < 200 || at === roamSent || (at && roamSent && Math.abs(at[0] - roamSent[0]) < .001 && Math.abs(at[1] - roamSent[1]) < .03)) return; // lên hay xuống bàn thì khoảng cách đổi nhiều nên luôn được báo
   roamAt = now; roamSent = at;
-  send(at ? { t: 'walk', at: at[0], r: at[1] } : { t: 'walk', at: null });
+  send(at ? { t: 'walk', at: at[0], r: at[1], top: view.onTop() } : { t: 'walk', at: null });
 }
 let holdAt = 0;
 /** Báo món đang cầm; lăn chuột đổi món liên tục thì chỉ báo món dừng lại sau cùng. */
@@ -452,9 +453,10 @@ function poke(id) {
   throwHeld(id);
 }
 let holding = Object.hasOwn(THROWS, localStorage.getItem('holding') || '') ? localStorage.getItem('holding') : 'dep'; // món đang cầm
-let bagBox = null, maskBox = null, hatBox = null, thrownAt = -1e4, kickedAt = -1e4, lonelyAt = -1e5;
+let bagBox = null, maskBox = null, hatBox = null, thrownAt = -1e4, kickedAt = -1e4, zappedAt = -1e4, lonelyAt = -1e5;
+const CHARGE = 2600; // súng điện sạc lại, dài hơn mức của máy chủ một chút
 const REST = 880; // nghỉ giữa hai lần ném, hai cú đá; dài hơn mức của máy chủ một chút
-const rest = (cls) => $('actions').querySelector(cls)?.animate([{ opacity: .4 }, { opacity: 1 }], REST);
+const rest = (cls, ms = REST) => $('actions').querySelector(cls)?.animate([{ opacity: .4 }, { opacity: 1 }], ms);
 function throwHeld(id = view.aiming()) {
   if (!view.roaming() || performance.now() - thrownAt < REST) return;
   thrownAt = performance.now();
@@ -472,6 +474,14 @@ function kick() {
   roamAt = 0; tellRoam(); // máy chủ đo tầm chân theo chỗ đứng mới nhất
   send({ t: 'kick', id: view.canKick() ? id : null });
   rest('.kick');
+}
+function zap() {
+  if (!view.roaming() || performance.now() - zappedAt < CHARGE) return;
+  zappedAt = performance.now();
+  const id = view.inspecting() ? null : view.aiming();
+  roamAt = 0; tellRoam();
+  send({ t: 'zap', id: view.canZap() ? id : null });
+  rest('.zap', CHARGE);
 }
 function look() { view.inspect(view.inspecting() ? null : view.aiming()); }
 function hold(kind) {
@@ -584,7 +594,7 @@ function steerPad() {
   pad.onpointermove = move;
   pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = stop;
   pad.oncontextmenu = acts.oncontextmenu = (e) => e.preventDefault(); // giữ lâu trên điện thoại
-  for (const [cls, text, key, fn] of [['throw primary', 'Ném', 'E', () => throwHeld()], ['kick', 'Đá', 'F', kick], ['jump', 'Nhảy', '', hopUp], ['look', 'Soi', 'Q', look]]) {
+  for (const [cls, text, key, fn] of [['throw primary', 'Ném', 'E', () => throwHeld()], ['kick', 'Đá', 'F', kick], ['zap', 'Chích', 'R', zap], ['mount', 'Lên bàn', 'T', view.mount], ['jump', 'Nhảy', '', hopUp], ['look', 'Soi', 'Q', look]]) {
     const b = el('button', cls, text);
     b.type = 'button';
     if (key) b.append(el('kbd', '', key));
@@ -615,6 +625,8 @@ addEventListener('keydown', (e) => {
     hopUp();
   } else if (e.code === 'KeyE') throwHeld(); // giữ phím thì ném liên tục
   else if (e.code === 'KeyF') kick();
+  else if (e.code === 'KeyR') zap();
+  else if (e.code === 'KeyT') { if (!e.repeat) view.mount(); }
   else if (e.code === 'KeyQ') { if (!e.repeat) look(); }
   else if (/^Digit[1-9]$/.test(e.code)) hold(Object.keys(THROWS)[e.code[5] - 1]);
   else if (e.key === 'Escape' && !tossAt) { if (view.inspecting()) view.inspect(null); else toggleRoam(); }
@@ -995,11 +1007,12 @@ function onPunish(id, kind, fresh) {
   else wordOn(id, `${PUNISH[kind]}!`);
 }
 function onHit(id, h, giant, face) {
-  setTimeout(() => panda(id, face), 650); // nhường chữ bật lên trước
+  setTimeout(() => panda(id, face), h.zap ? 2300 : 650); // nhường chữ bật lên trước; bị chích thì giật xong, bốc khói rồi mới hiện
   if (giant) word('Hội đồng!', innerWidth / 2, innerHeight * .28, true);
   if (id === state?.me) {
     word(h.word, innerWidth / 2, innerHeight * .42, true);
-    buzz(80);
+    buzz(h.zap ? [60, 40, 60, 40, 60, 40, 200] : 80);
+    if (h.zap) { const glow = el('div', 'volt'); $('words').append(glow); setTimeout(() => glow.remove(), 1400); }
     if (h.stain == null) return;
     const s = el('div', 'stain');
     s.innerHTML = splat(h);
@@ -1102,6 +1115,9 @@ view.start(() => {
   }
   if (view.roaming()) {
     $('actions').querySelector('.kick')?.classList.toggle('ready', view.canKick());
+    const up = $('actions').querySelector('.mount')?.firstChild, says = view.onTop() ? 'Xuống' : 'Lên bàn';
+    if (up && up.data !== says) up.data = says;
+    $('actions').querySelector('.zap')?.classList.toggle('ready', view.canZap());
     if (state && $('statusText').textContent !== statusText()) $('statusText').textContent = statusText(); // tên người đang nhắm đổi theo bước chân
   }
   // người ngồi gần giữ chỗ, nhãn của người ngồi xa hơn né lên trên

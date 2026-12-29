@@ -14,10 +14,10 @@ Chơi cùng Wi-Fi: bấm nút "Mời" trong bàn để chép link có địa ch�
 - `public/props.js`: hình 3D của đồ ném, mảnh vụn và pháo giấy; `public/music.js`: nhạc nền tự soạn (đàn tranh, sáo). Bảng Cài đặt chỉnh nhạc, tiếng động, MC, rung, lưu trong máy người chơi. MC đọc bằng giọng tiếng Việt cài sẵn trong máy, máy không có thì nút tự ẩn
 - `room.js`: một bàn chơi (vòng chơi, sổ lời lỗ, máy, giữ chỗ khi mất mạng); thời gian mỗi lượt nằm ở đầu file
 - `server.js`: HTTP và WebSocket; `/rooms` là danh sách bàn hiện ở sảnh (chỉ bàn công khai, bàn riêng không lộ mã)
-- Mặt gấu trúc tự bật: ăn, thua, cháy túi, bị ném, bị đá, chặt heo, còn 1 lá, lâu không đánh, rớt mạng. Ảnh nằm ở `public/panda/`; máy chủ chọn ảnh và câu rồi gửi đi, nên cả bàn cùng thấy một mặt
+- Mặt gấu trúc tự bật: ăn, thua, cháy túi, bị ném, bị đá, bị chích điện, chặt heo, còn 1 lá, lâu không đánh, rớt mạng. Ảnh nằm ở `public/panda/`; máy chủ chọn ảnh và câu rồi gửi đi, nên cả bàn cùng thấy một mặt
 - Mặt emoji: lúc đi dạo có thanh chọn mặt phía trên hàng đồ ném, bấm là thay mặt nhân vật, bấm lại thì về mặt thật, cả bàn đều thấy. Ô “Đội nón” kế bên để đội hoặc cởi nón, mặc định là đầu trần. Ảnh nằm ở `public/masks/`, tên nút ở `MASKS` trong `shared/fun.js`
 - Rớt mạng: giữ ghế 30 giây (đóng hẳn tab thì 5 giây) rồi gỡ khỏi bàn; cùng tab đó quay lại vẫn nhận lại tên và sổ khi bàn còn. Cả bàn cùng rớt thì bàn được giữ 5 phút
-- Đi dạo: ai không ở trong ván thì bấm nút Đi dạo để đứng dậy, đi quanh phòng (W A S D, Space để nhảy; điện thoại có cần gạt), vừa đi vừa ném đồ (E hoặc chạm vào người đó; món đang chọn hiện trên tay nhân vật), lại gần thì đá văng (F), soi gần (Q), cả bàn đều thấy. Ván mới thì tự về ghế. Chỉ là nhìn từ chỗ khác: máy chủ vẫn không gửi bài úp của ai cho người đi dạo
+- Đi dạo: ai không ở trong ván thì bấm nút Đi dạo để đứng dậy, đi quanh phòng (W A S D, Space để nhảy; điện thoại có cần gạt), vừa đi vừa ném đồ (E hoặc chạm vào người đó; món đang chọn hiện trên tay nhân vật), lại gần thì đá văng (F), chích điện (R), soi gần (Q), nhảy lên bàn đi vòng vòng (T; người đang trong ván chỉ thấy bóng mờ, chạm xuyên qua được), cả bàn đều thấy. Ván mới thì tự về ghế. Chỉ là nhìn từ chỗ khác: máy chủ vẫn không gửi bài úp của ai cho người đi dạo
 - `public/`: giao diện và cảnh 3D (Three.js)
 
 ## Đưa lên Internet

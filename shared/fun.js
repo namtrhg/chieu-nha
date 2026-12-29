@@ -70,6 +70,7 @@ const BOT_LINES = {
   hit: ['Á đau!', 'Ai ném đó?', 'Mới gội đầu mà!', 'Chờ đó nha!', 'Trúng mắt tui rồi', 'Áo này mới mua đó!'],
   stink: ['Thúi quá trời!', 'Ẹ, ai chơi dơ vậy?', 'Trời ơi, mới tắm xong!', 'Bịt mũi lại bà con ơi!'],
   kick: ['Ui da, cái mông!', 'Ai đá tui đó?', 'Bay luôn hàm răng!', 'Trọng tài đâu, thẻ đỏ!', 'Đá nhẹ thôi trời!'],
+  zap: ['Rẹt rẹt rẹt…', 'Tê hết cả người!', 'Tóc tui dựng đứng rồi!', 'Thấy ông bà luôn rồi!', 'Ai trả tiền điện đây?'],
   love: ['Trời ơi, ngại quá', 'Cảm ơn nha!', 'Dzô dzô!', 'Thương quá đi'],
   chopped: ['Heo của tui!', 'Trời ơi con heo!', 'Nuôi heo cả ván đó…', 'Ác quá vậy!'],
 };
@@ -144,6 +145,8 @@ export const PANDA = {
   yeu: [['hai', 'Ngại quá à'], ['lay', 'Đội ơn nha'], ['phuba', 'Nữa đi, đừng ngại']],
   vang: [['chui', 'Ai đá tui?'], ['khoc', 'Gãy lưng rồi'], ['lay', 'Tha cho tui']],
   hut: [['lay', 'Xin lỗi, đá hụt'], ['deu', 'Hù thôi mà']],
+  giat: [['khoc', 'Tê hết người rồi'], ['chui', 'Ai chích tui?'], ['lay', 'Rút điện ra giùm']],
+  hetpin: [['lay', 'Xin lỗi, chích hụt'], ['deu', 'Hết pin thôi mà']],
   chat: [['deu', 'Chặt nè con'], ['oke', 'Cho xin con heo']],
   gianh: [['deu', 'Còn đúng 1 lá'], ['oke', 'Sắp về rồi nha']],
   ngu: [['lay', 'Cho xin thêm giờ'], ['hettien', 'Đang tính, đừng hối'], ['chui', 'Im để tui tính']],
@@ -165,6 +168,8 @@ export function pandaResult(players) {
 
 /** Người đi dạo đứng cách tâm bàn trong khoảng này: ngoài lưng người ngồi, trong tường phòng. */
 export const WALK_NEAR = 5.5, WALK_FAR = 13;
+/** Nhảy lên bàn thì đi trong vòng này. Khoảng cách tới tâm bàn không quá mức này nghĩa là đang đứng trên bàn. */
+export const TABLE_FAR = 2.6;
 
 /** Góc của ghế thứ k tính từ ghế của người đang nhìn (góc 0), bàn n người. */
 export function seatAngle(k, n) {
@@ -179,5 +184,5 @@ export function walkAngle(i, at, n) {
   const u = (i + at * n) % n, k = Math.floor(u);
   return seatAngle(k, n) + (seatAngle(k + 1, n) - seatAngle(k, n)) * (u - k);
 }
-/** Ghế ngồi cách tâm bàn bao xa, và chân đá với tới bao xa. */
-export const SEAT_R = 4.35, KICK_REACH = 2.3;
+/** Ghế ngồi cách tâm bàn bao xa; chân đá và súng điện với tới bao xa. */
+export const SEAT_R = 4.35, KICK_REACH = 2.3, ZAP_REACH = 3.4;

@@ -233,6 +233,13 @@ const SOUNDS = {
   /** Cuộn giấy bay phành phạch. */
   shuttle: () => { noise(.03, 3200, 2.4); tone(1150, 0, .05, .2, 'triangle'); tone(620, .015, .08, .18, 'sine'); }, // vợt đánh trúng cầu
   can: () => { noise(.04, 2600, 2); [1480, 2210, 3170].forEach((f, i) => tone(f, i * .008, .16 - i * .03, .12, 'triangle')); for (let i = 0; i < 4; i++) noise(.12, some(5200, 7200), .5, .07 + i * .06); }, // lon móp rồi xì ga
+  zap: () => { // dòng điện rè cộng tiếng nổ lách tách
+    slide([[0, 130], [.12, 98], [1.25, 92]], { gain: .16, wobble: [47, 38], cut: 2600 });
+    slide([[0, 1900], [1.2, 1500]], { gain: .03, type: 'square', wobble: [61, 700], cut: 5200 });
+    for (let i = 0; i < 26; i++) noise(some(.015, .045), some(2200, 7000), some(.5, 1.3), i * .047 + some(0, .02));
+    tone(70, 1.25, .25, .3, 'sine');
+  },
+  spark: () => { for (let i = 0; i < 6; i++) noise(.025, some(3000, 7000), some(.4, .9), i * .05); slide([[0, 120], [.3, 70]], { gain: .08, wobble: [47, 30], cut: 2200 }); },
   paper: () => { for (let i = 0; i < 5; i++) noise(.05, some(2400, 3800), .6, i * .055); },
   /** Tiền rơi: két mở cái keng. */
   cash: () => { for (let i = 0; i < 4; i++) noise(.03, 4200, .4, i * .05); tone(1568, .22, .5, .1, 'sine'); tone(2093, .3, .7, .1, 'sine'); },

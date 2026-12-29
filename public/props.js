@@ -183,6 +183,18 @@ const BUILD = {
     }
     part(g, new THREE.BoxGeometry(.035, .008, .08), mat(0xb3161b), 0, .211, .015); // khoen
   },
+  chich(g) { // súng điện, chĩa về -z; không nằm trong hàng đồ ném
+    const black = mat(0x1b1e22, { roughness: .45 }), yellow = mat(0xf2c21a), led = mat(0x7fd4ff, { emissive: 0x2f9dff, emissiveIntensity: 2 });
+    part(g, new THREE.BoxGeometry(.1, .12, .34), yellow, 0, .13, -.1);
+    part(g, new THREE.BoxGeometry(.105, .035, .345), black, 0, .185, -.1);
+    part(g, new THREE.BoxGeometry(.085, .24, .11), black, 0, -.02, .02).rotation.x = -.2;
+    part(g, new THREE.TorusGeometry(.045, .012, 8, 16), black, 0, .045, -.08).rotation.y = Math.PI / 2;
+    part(g, new THREE.BoxGeometry(.115, .135, .05), black, 0, .13, -.28);
+    for (const s of [-1, 1]) {
+      part(g, new THREE.CylinderGeometry(.012, .012, .09, 8), mat(0xdfe6ea, { metalness: .8, roughness: .25 }), s * .032, .13, -.34).rotation.x = Math.PI / 2;
+      part(g, new THREE.BoxGeometry(.006, .02, .2), led, s * .052, .125, -.1);
+    }
+  },
   tien(g) { // cọc tiền buộc dây
     for (let i = 0; i < 5; i++) part(g, new THREE.BoxGeometry(.46, .028, .23), mat(i % 2 ? 0x7fc4a0 : 0x4fa37c), (i % 2) * .012, -.06 + i * .03, 0);
     part(g, new THREE.BoxGeometry(.09, .16, .245), mat(0xf3d36b), 0, 0, 0);
@@ -215,6 +227,38 @@ const made = new Map();
 export function makeProp(kind) {
   if (!made.has(kind)) { const g = new THREE.Group(); BUILD[kind](g); made.set(kind, g); }
   return made.get(kind).clone(); // chung hình và chất liệu, không cần dọn
+}
+
+/** Tia điện: mỗi tia là một chuỗi đoạn gấp khúc, lõi trắng bọc quầng xanh. Mỗi nhịp: clear, line…, show. */
+export function makeArcs(scene, max = 120) {
+  const geo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), up = new THREE.Vector3(0, 1, 0);
+  const o = new THREE.Object3D(), from = new THREE.Vector3(), to = new THREE.Vector3(), dir = new THREE.Vector3();
+  const layers = [[.013, { color: 0xf3fbff }], [.045, { color: 0x3d9bff, transparent: true, opacity: .38, blending: THREE.AdditiveBlending, depthWrite: false }]].map(([r, look]) => {
+    const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ fog: false, toneMapped: false, ...look }), max);
+    m.frustumCulled = m.visible = false;
+    scene.add(m);
+    return [m, r];
+  });
+  let n = 0;
+  return {
+    clear() { n = 0; },
+    line(a, b, steps, jag, thick = 1) {
+      from.copy(a);
+      for (let i = 1; i <= steps && n < max; i++) {
+        const k = i / steps, off = jag * Math.sin(k * Math.PI);
+        to.lerpVectors(a, b, k);
+        if (i < steps) to.set(to.x + (Math.random() - .5) * off, to.y + (Math.random() - .5) * off, to.z + (Math.random() - .5) * off);
+        dir.subVectors(to, from);
+        const len = dir.length() || .001;
+        o.position.addVectors(from, to).multiplyScalar(.5);
+        o.quaternion.setFromUnitVectors(up, dir.divideScalar(len));
+        for (const [m, r] of layers) { o.scale.set(r * thick, len * 1.04, r * thick); o.updateMatrix(); m.setMatrixAt(n, o.matrix); }
+        n++;
+        from.copy(to);
+      }
+    },
+    show() { for (const [m] of layers) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; } },
+  };
 }
 
 /** Mảnh vụn, pháo giấy: một InstancedMesh dùng xoay vòng. */

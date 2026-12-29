@@ -25,11 +25,17 @@ const LOOKS = [
   { shirt: 0xd9708f, skin: 0xd79c6c, hat: 'bun' },
 ];
 
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Vung tay bao lâu thì món rời tay (giây). */
 export const RELEASE = .3;
+/** Rút súng điện bao lâu thì tia điện phóng ra, và người trúng bị giật bao lâu (giây). */
+export const DRAW = .25, SHOCK = 1.3;
+/** Lúc lòe xương. Dưới 3 nhịp mỗi giây cho khỏi nhức mắt; ai tắt chuyển động thì chỉ hiện một lần. */
+const FLASHES = calm ? [[.15, 1.15]] : [[.1, .38], [.52, .8], [.94, 1.24]];
+const ghost = new THREE.MeshBasicMaterial({ color: 0x3f8cff, transparent: true, opacity: .2, depthWrite: false }); // da thịt lúc lòe xương
 const CARRY = new THREE.Euler(.75, -.75, 0); // tay phải lúc cầm đồ: đưa ra bên hông để nhìn từ sau lưng vẫn thấy
 /** Chỗ đặt món so với lòng bàn tay; không ghi thì món nằm trên tay. Món có cán thì nắm vào cán. */
-const GRIP = { dep: [0, .14, -.12], hoa: [0, .24, 0], chao: [0, .26, 0], bia: [-.18, .06, 0], ga: [0, .1, 0], caulong: [0, .22, 0], ca: [0, .16, 0], tien: [0, .16, 0], gach: [0, .18, 0] };
+const GRIP = { dep: [0, .14, -.12], hoa: [0, .24, 0], chao: [0, .26, 0], bia: [-.18, .06, 0], ga: [0, .1, 0], caulong: [0, .22, 0], ca: [0, .16, 0], tien: [0, .16, 0], gach: [0, .18, 0], chich: [0, .04, -.03] };
 /** Đi qua các mốc [giây, giá trị], êm ở hai đầu mỗi đoạn. */
 function through(t, marks) {
   let i = 1;
@@ -191,9 +197,68 @@ export function makeAvatar(look) {
   root.add(whole, stool);
   root.scale.setScalar(1.05);
 
+  // bị chích điện: bộ xương bên trong, tóc dựng, khói
+  const bones = [], bone = mat(0xf4fbff, { emissive: 0xbfe2ff, emissiveIntensity: .55, roughness: .5 }), socket = mat(0x0a1626);
+  const rib = (parent, geo, x, y, z, m = bone) => {
+    const b = mesh(geo, m, x, y, z);
+    b.castShadow = b.visible = false;
+    b.userData.bone = true;
+    bones.push(b); parent.add(b);
+    return b;
+  };
+  rib(head, new THREE.SphereGeometry(.33, 24, 18), 0, .06, .02);
+  rib(head, new THREE.BoxGeometry(.3, .16, .24), 0, -.25, -.1);
+  for (const s of [-1, 1]) rib(head, new THREE.SphereGeometry(.095, 14, 10), s * .135, .03, -.25, socket);
+  rib(head, new THREE.ConeGeometry(.04, .08, 3), 0, -.09, -.3, socket);
+  for (let i = -2; i <= 2; i++) rib(head, new THREE.BoxGeometry(.012, .1, .01), i * .055, -.24, -.225, socket); // kẽ răng
+  for (let i = 0; i < 7; i++) rib(body, new THREE.BoxGeometry(.1, .085, .1), 0, .14 + i * .13, .06);
+  for (let i = 0; i < 4; i++) {
+    const r = rib(body, new THREE.TorusGeometry(.24 + Math.sin((i + 1) * .75) * .09, .03, 8, 24), 0, .46 + i * .13, 0);
+    r.rotation.x = Math.PI / 2; r.scale.y = .8;
+  }
+  rib(body, new THREE.SphereGeometry(.24, 16, 10), 0, .16, 0).scale.set(1.1, .5, .7);
+  rib(body, new THREE.CapsuleGeometry(.035, .8, 4, 8), 0, .93, 0).rotation.z = Math.PI / 2;
+  arms.forEach((limb, i) => {
+    const s = i ? 1 : -1;
+    rib(limb, new THREE.CapsuleGeometry(.04, .5, 4, 8), -s * .02, -.2, -.24).rotation.set(1.15, 0, s * .28);
+    for (let k = -1; k <= 1; k++) rib(limb, new THREE.CapsuleGeometry(.02, .1, 3, 6), -s * .11 + k * .055, -.33, -.6).rotation.x = 1.3;
+  });
+  for (const leg of legs) {
+    rib(leg, new THREE.CapsuleGeometry(.045, .44, 4, 8), 0, -.3, 0);
+    rib(leg, new THREE.BoxGeometry(.11, .06, .24), 0, -.62, -.09);
+  }
+  let flesh = null; // [mesh, chất liệu thật] trong lúc lòe xương
+  let solid = null; // chất liệu gốc [transparent, opacity, depthWrite] trong lúc làm bóng mờ
+  const shaded = [];
+  function xray(on) {
+    if (on === !!flesh) return;
+    for (const b of bones) b.visible = on;
+    if (on) {
+      flesh = [];
+      whole.traverse((o) => { if (o.isMesh && !o.userData.bone) { flesh.push([o, o.material]); o.material = ghost; } });
+    } else {
+      for (const [o, m] of flesh) o.material = m;
+      flesh = null;
+    }
+  }
+  const frizz = new THREE.Group(); // tóc dựng đứng
+  for (let i = 0; i < 26; i++) {
+    const y = 1 - (i / 26) * .95, a = i * 2.4, r = Math.sqrt(1 - y * y), long = .3 + (i % 3) * .08;
+    const lock = mesh(new THREE.ConeGeometry(.065, long, 6), hair);
+    lock.position.set(Math.sin(a) * r, y, Math.cos(a) * r);
+    if (lock.position.z < -.45 && y < .8) continue; // chừa mặt
+    lock.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), lock.position);
+    lock.position.multiplyScalar(.46 + long / 2).add(new THREE.Vector3(0, .03, .05));
+    frizz.add(lock);
+  }
+  const smoke = new THREE.Group(), fume = mat(0x9aa3a8, { roughness: 1, transparent: true, opacity: .5, depthWrite: false });
+  for (let i = 0; i < 7; i++) { const p = mesh(new THREE.SphereGeometry(1, 12, 8), fume); p.castShadow = false; smoke.add(p); }
+  frizz.visible = smoke.visible = false;
+  head.add(frizz, smoke);
+
   const phase = look * 1.7;
-  let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9, crushAt = -9, kickAt = -9, knockAt = -9, act = null, actAt = 0, pace = 0, step = 0, leap = 0;
-  let ragged = false, hatted = false;
+  let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9, crushAt = -9, kickAt = -9, knockAt = -9, zapAt = -9, zapFor = 0, shockAt = -9, act = null, actAt = 0, pace = 0, step = 0, leap = 0;
+  let ragged = false, hatted = false, sooty = false;
   /** Chọn nón hay tóc để hiện, rồi đặt vương miện và mây lên đúng đỉnh đầu. */
   function dress() {
     own.visible = hatted && !ragged; bare.visible = !hatted && !ragged;
@@ -222,13 +287,14 @@ export function makeAvatar(look) {
     },
     punish(kind) {
       for (const k in marks) marks[k].visible = k === kind;
-      ragged = kind === 'nonrach';
+      ragged = kind === 'nonrach'; sooty = kind === 'lonoi';
       dress();
     },
     /** Đội nón hay để đầu trần. */
     setHat(on) { hatted = on; dress(); },
     /** Thay mặt bằng emoji (khoá trong MASKS); null là về mặt thật. */
     setMask(kind) {
+      xray(false);
       plain.visible = !kind; mask.visible = !!kind;
       if (kind) { mask.material.map = maskTexture(kind); mask.material.needsUpdate = true; }
       for (const [o, z] of onFace) o.position.z = z - (kind ? .05 : 0);
@@ -256,10 +322,34 @@ export function makeAvatar(look) {
     toss(kind) { throwAt = now; thrown = kind; },
     /** Chỗ bàn tay cầm đồ trong cảnh. */
     hand(out) { return grip.getWorldPosition(out); },
+    /** Thành bóng mờ, tay không, không đổ bóng; để khỏi che bài của người đang chơi. */
+    fade(on) {
+      if (on === !!solid) return;
+      xray(false);
+      grip.visible = !on;
+      if (on) {
+        solid = new Map();
+        root.traverse((o) => { if (o.isMesh && o.castShadow) { o.castShadow = false; shaded.push(o); } });
+        const mats = new Set();
+        root.traverse((o) => { if (o.isMesh) mats.add(o.material); });
+        grip.traverse((o) => { if (o.isMesh) mats.delete(o.material); }); // món ném dùng chung chất liệu với cả bàn
+        for (const m of mats) { solid.set(m, [m.transparent, m.opacity, m.depthWrite]); Object.assign(m, { transparent: true, opacity: m.opacity * .16, depthWrite: false, needsUpdate: true }); }
+      } else {
+        for (const [m, [transparent, opacity, depthWrite]] of solid) Object.assign(m, { transparent, opacity, depthWrite, needsUpdate: true });
+        for (const o of shaded.splice(0)) o.castShadow = true;
+        solid = null;
+      }
+    },
     /** Vung chân đá ra trước mặt. */
     kick() { kickAt = now; },
     /** Bị đá: văng lên lộn một vòng theo hướng (x, z) của chính nhân vật, rồi loạng choạng. */
     knock(x, z) { axis.set(z, 0, -x).normalize(); knockAt = now; hitAt = now + .75; hitPower = .8; },
+    /** Rút súng điện chĩa tới trước; hit = false thì chích hụt, cất súng sớm. */
+    zap(hit) { zapAt = now; zapFor = DRAW + (hit ? SHOCK : .45); },
+    /** Đầu súng điện trong cảnh. */
+    muzzle(out) { grip.updateWorldMatrix(true, false); return grip.localToWorld(out.set(0, .17, -.42)); },
+    /** Bị chích: giật đùng đùng, lòe xương, tóc dựng, rồi mặt lem và bốc khói. */
+    shock() { shockAt = now; hitAt = now + SHOCK; hitPower = 1; },
     talk(laugh) { talkUntil = now + 1.6; if (laugh) laughUntil = now + 2; },
     react(v, now) { mood = v; moodUntil = now + 5; },
     update(t) {
@@ -312,7 +402,9 @@ export function makeAvatar(look) {
       }
       const swing = Math.sin(step) * .5 * pace;
       arms[0].rotation.set(L0 * on + swing + leap * 1.3, 0, wide * on + (leap + boot * 2) * .35); // thêm z âm: chụm tay vào, dương: dang ra
-      take(w < RELEASE ? thrown : w < .6 || !standing ? null : held);
+      const g = t - zapAt, z = t - shockAt, jolt = z < SHOCK ? Math.min(1, z * 14) * (calm ? .2 : 1) : 0;
+      const drawn = g < zapFor + .3 ? through(g, [[0, 0], [DRAW, 1], [zapFor, 1], [zapFor + .3, 0]]) : 0; // hai tay chĩa súng
+      take(jolt ? null : g < zapFor + .1 ? 'chich' : w < RELEASE ? thrown : w < .6 || !standing ? null : held);
       grip.scale.setScalar(1.35 * Math.min(1, .3 + (t - tookAt) * 5));
       carry += ((standing && held ? 1 : 0) * (1 - on) - carry) * .2;
       let reach = CARRY.x * carry, out = CARRY.y * carry;
@@ -321,7 +413,38 @@ export function makeAvatar(look) {
         out = through(w, [[0, out], [.18, -.5], [.4, .45], [.75, out]]);
       }
       arms[1].rotation.set(R0 * on - swing * (1 - carry * .7) + leap * 1.3 * (1 - carry) + reach, out, -wide * on - (leap + boot * 2) * .35);
-      const jaw = t < talkUntil ? 1 + Math.abs(Math.sin(t * 15)) * 1.6 : 1;
+      if (drawn) {
+        const kick = g > DRAW && g < zapFor ? Math.sin(t * 60) * .025 : 0, k = drawn;
+        arms[1].rotation.set(arms[1].rotation.x * (1 - k) + (.52 + kick) * k, arms[1].rotation.y * (1 - k) + .3 * k, arms[1].rotation.z * (1 - k));
+        arms[0].rotation.set(arms[0].rotation.x * (1 - k) + (.5 + kick) * k, arms[0].rotation.y * (1 - k) - .55 * k, arms[0].rotation.z * (1 - k));
+        body.rotation.x -= .2 * k;
+        legs[0].rotation.x += .5 * k; legs[1].rotation.x -= .4 * k;
+      }
+      if (inHand === 'chich') grip.quaternion.copy(arms[1].quaternion).invert(); else grip.quaternion.setFromEuler(CARRY).invert(); // súng luôn nằm ngang
+      // bị giật: tay chân dang cứng, cả người rung bần bật
+      body.position.x = Math.sin(t * 95) * .045 * jolt; body.position.z = Math.cos(t * 83) * .03 * jolt;
+      own.position.y = 0;
+      if (jolt) {
+        body.position.y += (.1 + Math.abs(Math.sin(t * 41)) * .07) * jolt;
+        body.rotation.x += .16 * jolt; body.rotation.z += Math.sin(t * 71) * .07 * jolt;
+        arms.forEach((l, i) => l.rotation.set(.75 + Math.sin(t * 78 + i) * .16 * jolt, (i ? -1 : 1) * (1.15 + Math.sin(t * 64 + i * 2) * .14 * jolt), 0));
+        legs.forEach((l, i) => { l.rotation.x = (i ? -.3 : .3) + Math.sin(t * 74 + i * 2) * .22 * jolt; });
+        own.position.y = (.22 + Math.sin(t * 50) * .05) * jolt; // nón nảy khỏi đầu
+      }
+      xray(!solid && z < SHOCK && FLASHES.some(([a, b]) => z > a && z < b));
+      frizz.visible = z < 4.2 && !hatted && !ragged;
+      if (frizz.visible) frizz.scale.setScalar(through(z, [[0, .55], [.12, 1.12], [.3, 1], [3.6, 1], [4.2, .55]]) + Math.sin(t * 80) * .03 * jolt);
+      marks.lonoi.visible = sooty || (z > SHOCK && z < 4.6);
+      smoke.visible = !solid && z > SHOCK - .2 && z < 4.2;
+      if (smoke.visible) {
+        fume.opacity = Math.min(1, (z - SHOCK + .2) * 3, (4.2 - z) * 1.2) * .5;
+        smoke.children.forEach((p, i) => {
+          const u = (z * .55 + i / 7) % 1;
+          p.position.set(Math.sin(i * 2.1 + u * 3) * (.12 + u * .16), .42 + u * 1.15, Math.cos(i * 1.7 + u * 2) * .14);
+          p.scale.setScalar((.05 + u * .15) * Math.min(1, (1 - u) * 4));
+        });
+      }
+      const jaw = jolt ? 2.4 + Math.sin(t * 60) * .8 * jolt : t < talkUntil ? 1 + Math.abs(Math.sin(t * 15)) * 1.6 : 1;
       smile.scale.y = jaw;
       stain.visible = t < stainUntil;
       if (stain.visible) stain.position.y = -Math.max(0, 1.5 - (stainUntil - t)) * .1; // chảy xuống rồi hết
@@ -330,11 +453,13 @@ export function makeAvatar(look) {
       head.rotation.x = m < 0 ? -.4 : Math.sin(t * .9 + phase) * .05;
       head.rotation.x += nod * on; head.rotation.z = tilt * on;
       head.rotation.y = Math.sin(t * .45 + phase) * .2;
+      if (jolt) { head.rotation.x += .22 * jolt; head.rotation.z += Math.sin(t * 88) * .17 * jolt; }
       torso.scale.y = 1 + Math.sin(t * 1.8 + phase) * .015;
-      const blink = (t + phase) % 4.2 < .12 ? .1 : 1.3;
+      const blink = jolt ? 2 : (t + phase) % 4.2 < .12 ? .1 : 1.3;
       eyes.forEach((e) => { e.scale.y = blink; });
     },
     dispose() {
+      xray(false);
       root.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
       root.removeFromParent();
     },

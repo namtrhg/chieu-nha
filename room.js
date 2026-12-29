@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { GAMES, NOTES, STAKES, validBet, nextBanker, canCheck, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS, MAX_PLAYERS } from './shared/rules.js';
 import { TienLen, dealSize, suggest } from './shared/tienlen.js';
-import { EMOTES, GANG, KICK_REACH, MASKS, PANDA, SEAT_R, THROWS, REVENGE, WALK_FAR, WALK_NEAR, botLine, kindly, mcLine, pandaHit, pandaResult, punished, seatAngle, smelly, walkAngle } from './shared/fun.js';
+import { EMOTES, GANG, KICK_REACH, MASKS, PANDA, SEAT_R, TABLE_FAR, THROWS, REVENGE, WALK_FAR, WALK_NEAR, ZAP_REACH, botLine, kindly, mcLine, pandaHit, pandaResult, punished, seatAngle, smelly, walkAngle } from './shared/fun.js';
 
 const HISTORY = 200;
 // Tên máy kèm ngoại hình tương ứng trong public/avatars.js
@@ -23,6 +23,7 @@ export const DEFAULT_TIMES = {
   gang: 5000, gangRest: 8000, // ném hội đồng: đủ người trong chừng này thì tính; một người nghỉ chừng này mới bị lần nữa
   jump: 400,   // hai lần nhảy cách nhau ít nhất chừng này
   kick: 900,   // hai cú đá của một người cách nhau ít nhất chừng này
+  zap: 2500,   // súng điện sạc lại chừng này
   emote: 2500, // mỗi người làm động tác cách nhau ít nhất chừng này
   face: 1500,  // bị ném tới tấp: giữ một mặt gấu trúc ít nhất chừng này cho kịp đọc
 };
@@ -63,7 +64,7 @@ export class Room {
     if (used.has(look)) look = [...Array(MAX_PLAYERS).keys()].find((i) => !used.has(i));
     const p = {
       id, token, name, ws, bot, look,
-      left: false, graceTimer: null, lostAt: 0, sat: 0, place: 9, tossed: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, kicked: 0, faced: 0, punish: null, mask: null, hat: false, hold: null, walk: null, ...this.blank(),
+      left: false, graceTimer: null, lostAt: 0, sat: 0, place: 9, tossed: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, kicked: 0, zapped: 0, faced: 0, punish: null, mask: null, hat: false, hold: null, walk: null, ...this.blank(),
     };
     this.players.push(p);
     this.broadcast();
@@ -661,12 +662,13 @@ export class Room {
   /**
    * Người không vào ván đi quanh phòng. Mỗi máy xếp ghế một kiểu nên chỗ đứng là [at, r]:
    * phần vòng bàn tính từ ghế của mình (0 tới 1) và khoảng cách tới tâm bàn. at = null là về ghế.
+   * top: đang đứng trên bàn. Chỉ là chỗ đứng để vẽ, không đụng gì tới ván đang chơi.
    */
-  walk(p, at, r) {
+  walk(p, at, r, top) {
     let to = null;
     if (at !== null) {
       if (p.inRound || !Number.isFinite(at) || !Number.isFinite(r)) return;
-      to = [Math.round((at - Math.floor(at)) * 1e4) / 1e4 % 1, Math.round(Math.max(WALK_NEAR, Math.min(WALK_FAR, r)) * 100) / 100];
+      to = [Math.round((at - Math.floor(at)) * 1e4) / 1e4 % 1, Math.round((top === true ? Math.max(0, Math.min(TABLE_FAR, r)) : Math.max(WALK_NEAR, Math.min(WALK_FAR, r))) * 100) / 100];
     }
     if (String(p.walk) === String(to)) return;
     p.walk = to;
@@ -688,6 +690,18 @@ export class Room {
     for (const x of this.players) this.send(x, { t: 'kick', from: p.id, to: hit ? q.id : null, panda });
     if (!hit || !q.bot) return;
     this.botSay(q, 'kick', .6);
+    if (randomInt(100) < 45) this.forFun(q, () => this.toss(q, p.id, REVENGE[randomInt(REVENGE.length)]));
+  }
+  /** Chích điện người ở gần, chỉ khi đang đi dạo; với xa hơn chân đá nhưng sạc lâu. Ngoài tầm thì chích hụt (to = null). */
+  zap(p, targetId) {
+    if (!p.walk || Date.now() - p.zapped < this.times.zap) return;
+    p.zapped = Date.now();
+    const q = this.players.find((x) => x.id === targetId && x !== p && !x.left);
+    const hit = !!q && this.gap(p, q) <= ZAP_REACH + 1.4;
+    const panda = hit ? this.react(q, 'giat') : this.react(p, 'hetpin');
+    for (const x of this.players) this.send(x, { t: 'zap', from: p.id, to: hit ? q.id : null, panda });
+    if (!hit || !q.bot) return;
+    this.botSay(q, 'zap', .8);
     if (randomInt(100) < 45) this.forFun(q, () => this.toss(q, p.id, REVENGE[randomInt(REVENGE.length)]));
   }
   /** Khoảng cách từ p tới q, đo theo cách xếp ghế trên máy của p. */

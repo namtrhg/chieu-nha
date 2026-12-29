@@ -206,9 +206,10 @@ export function createGame({ times = {} } = {}) {
         case 'mask': return room.setMask(player, m.kind);
         case 'hat': return room.setHat(player, m.on);
         case 'hold': return room.hold(player, m.item);
-        case 'walk': return room.walk(player, m.at, m.r);
+        case 'walk': return room.walk(player, m.at, m.r, m.top);
         case 'jump': return room.jump(player);
         case 'kick': return room.kick(player, m.id);
+        case 'zap': return room.zap(player, m.id);
         case 'throw': return room.toss(player, m.id, m.item);
         case 'leave': {
           const r = room, p = player;

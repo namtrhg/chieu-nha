@@ -4,10 +4,10 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createGame } from '../server.js';
 import { Room, DEFAULT_TIMES } from '../room.js';
-import { PANDA, WALK_FAR, WALK_NEAR, pandaResult } from '../shared/fun.js';
+import { PANDA, WALK_FAR, TABLE_FAR, WALK_NEAR, pandaResult } from '../shared/fun.js';
 import { TienLen, tlSort } from '../shared/tienlen.js';
 
-const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, bye: 60, keep: 400, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10], botFun: [5, 20], toss: 120, gang: 1000, gangRest: 60000, emote: 120, jump: 200, kick: 150, face: 400, undo: 60, rebet: 200, check: 50 };
+const times = { bet: 400, peek: 600, play: 600, dealer: 600, turn: 300, door: 100, deal: 10, result: 150, grace: 150, bye: 60, keep: 400, botBet: [5, 20], botShow: [10, 40], botAct: [3, 10], botFun: [5, 20], toss: 120, gang: 1000, gangRest: 60000, emote: 120, jump: 200, kick: 150, zap: 150, face: 400, undo: 60, rebet: 200, check: 50 };
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const isFace = ([id, pic, text] = [], who, mood) => assert.ok(id === who && PANDA[mood].some((f) => f[0] === pic && f[1] === text), `cần ${mood}, có ${text}`);
 
@@ -626,6 +626,31 @@ test('đi dạo: chỉ người không vào ván, cả bàn thấy, ván mới t
   assert.ok(c.state.players.every((p) => p.hands.every((h) => h.shown || h.cards === null)));
 });
 
+test('nhảy lên bàn: chỉ đổi chỗ đứng, ván đang chơi không suy suyển', async (t) => {
+  const { url, g } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'A' });
+  await a.until((x) => x.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'B' });
+  await b.until((x) => x.code);
+  a.send({ t: 'start' });
+  await a.until((x) => x.state.phase === 'betting');
+  const c = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'C' }); // vào giữa ván nên ngồi ngoài
+  await c.until((x) => x.state?.players.length === 3);
+  await a.until((x) => x.state.players.length === 3);
+  const room = g.rooms.get(a.code), id = c.state.me, walks = (x) => x.log.filter((m) => m.t === 'walk').map((m) => [m.id, m.to]);
+  const table = () => { const v = room.viewFor(room.players[0]); v.players.forEach((p) => { delete p.walk; }); delete v.left; return JSON.stringify([v, room.deadline]); };
+  const before = table(), states = a.log.filter((m) => m.t === 'state').length;
+  c.send({ t: 'walk', at: .2, r: 1, top: true });
+  c.send({ t: 'walk', at: .3, r: 9, top: true });    // không ra quá mép bàn
+  c.send({ t: 'walk', at: .3, r: 1, top: 'có' });    // không phải true thì vẫn là dưới sàn
+  a.send({ t: 'walk', at: .2, r: 1, top: true });    // đang trong ván thì không được lên
+  await a.until((x) => walks(x).length === 3);
+  assert.deepEqual(walks(a), [[id, [.2, 1]], [id, [.3, TABLE_FAR]], [id, [.3, WALK_NEAR]]]);
+  assert.deepEqual(walks(c), []);
+  assert.equal(table(), before);
+  assert.equal(a.log.filter((m) => m.t === 'state').length, states); // không phát lại trạng thái ván
+});
+
 test('đá: phải đang đi dạo, đủ gần mới trúng, xa thì cả bàn thấy đá hụt', async (t) => {
   const { url } = await setup(t);
   const a = await client(url, { t: 'join', mode: 'create', name: 'A' });
@@ -652,6 +677,34 @@ test('đá: phải đang đi dạo, đủ gần mới trúng, xa thì cả bàn 
   await b.until((x) => kicks(x).length === 7);
   assert.deepEqual(kicks(b), [[A, null], [A, B], [C, A], ...Array(4).fill([A, null])]);
   assert.deepEqual(kicks(a), kicks(b));
+});
+
+test('chích điện: phải đang đi dạo, với xa hơn chân đá, chờ sạc, ngoài tầm thì hụt', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'A' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'B' });
+  const c = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'C' });
+  await a.until((x) => x.state.players.length === 3);
+  await c.until((x) => x.state?.players.length === 3);
+  const got = (x, kind) => x.log.filter((m) => m.t === kind).map((m) => [m.from, m.to]), wait = () => new Promise((r) => setTimeout(r, 190));
+  const [A, B] = a.state.players.map((p) => p.id);
+  a.send({ t: 'zap', id: B }); // đang ngồi thì không chích được
+  await wait();
+  a.send({ t: 'walk', at: 0, r: 6 });
+  a.send({ t: 'zap', id: B }); // còn ở ghế mình: hụt
+  a.send({ t: 'zap', id: B }); // chưa sạc xong
+  await wait();
+  a.send({ t: 'walk', at: 1 / 3, r: 8.6 }); // cách B 4,25: chân đá không tới, súng điện tới
+  a.send({ t: 'kick', id: B });
+  a.send({ t: 'zap', id: B });
+  await wait();
+  for (const id of [A, 'lạ', null, {}]) { a.send({ t: 'zap', id }); await wait(); }
+  await b.until((x) => got(x, 'zap').length === 6);
+  assert.deepEqual(got(b, 'zap'), [[A, null], [A, B], ...Array(4).fill([A, null])]);
+  assert.deepEqual(got(a, 'zap'), got(b, 'zap'));
+  assert.deepEqual(got(c, 'kick'), [[A, null]]);
+  isFace([B, ...b.log.find((m) => m.t === 'zap' && m.to === B).panda], B, 'giat');
 });
 
 test('mặt gấu trúc: máy chủ chọn ảnh và câu, cả bàn nhận y hệt nhau', async (t) => {
