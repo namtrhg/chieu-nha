@@ -90,6 +90,7 @@ export function makeCorners({ scene, calm, sound, burst }) {
     const b = put(pen, box(.26, .012, .02), straw, (Math.random() - .5) * (W * 2 - .5), .24, (Math.random() - .5) * (D * 2 - .5));
     b.rotation.y = Math.random() * 3; b.castShadow = false;
   }
+  const ground = pen.children.length; // từ đây trở đi là phần dựng đứng, có thể chắn ống kính
 
   // song sắt và chông
   const wall = [];
@@ -158,6 +159,29 @@ export function makeCorners({ scene, calm, sound, burst }) {
   put(pen, new THREE.SphereGeometry(.24, 18, 12), iron, W - .5, .46, -D + .6);
   const link = new THREE.TorusGeometry(.07, .022, 6, 12);
   for (let i = 0; i < 5; i++) put(pen, link, iron, W - .8 - i * .11, .27, -D + .62 + i * .04).rotation.set(i % 2 ? 0 : Math.PI / 2, 0, 0);
+
+  // phần dựng đứng có chất liệu riêng, để làm mờ mà không đụng tới đồ khác
+  const shell = new Map();
+  // để sẵn chế độ trong suốt: bật tắt giữa chừng là máy phải dựng lại shader, khựng một nhịp
+  const own = (m) => {
+    let c = shell.get(m);
+    if (!c) { shell.set(m, (c = lamps.some((l) => l.mat === m) ? m : m.clone())); c.transparent = true; }
+    return c;
+  };
+  for (const part of pen.children.slice(ground)) part.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material); });
+  let solid = 1;
+  /** Chuồng có nằm giữa ống kính và chỗ cần thấy không. */
+  const hides = (from, eye) => {
+    const dx = from.x - eye.x, dz = from.z - eye.z, t = Math.min(1, ((CELL[0] - eye.x) * dx + (CELL[1] - eye.z) * dz) / (dx * dx + dz * dz || 1));
+    return t > .02 && Math.hypot(eye.x + dx * t - CELL[0], eye.z + dz * t - CELL[1]) < 3 && eye.y + (from.y - eye.y) * t < 4.5;
+  };
+  const clear = (dt, camera, eye) => {
+    const want = eye && hides(camera.position, eye) ? .14 : 1;
+    if (solid === want) return;
+    solid += (want - solid) * Math.min(1, dt * 10);
+    if (Math.abs(want - solid) < .02) solid = want;
+    for (const m of shell.values()) Object.assign(m, { opacity: solid, depthWrite: solid === 1 });
+  };
 
   // ---------- sổ đen ----------
   const stand = place(MUG);
@@ -355,7 +379,9 @@ export function makeCorners({ scene, calm, sound, burst }) {
     held: (id) => jobs.some((j) => j.id === id && j.step !== 'walk' && j.step !== 'home'),
     chasing: (id) => jobs.some((j) => j.id === id),
     clear() { jobs.length = 0; dark(); Object.assign(thug, POST, { face: POST.a, look: null }); for (const f of puffs) { f.life = 0; f.s.visible = false; } },
-    update(dt, clock, seats, camera, near) {
+    /** eye: chỗ mình đang đứng; chuồng chắn mất thì làm mờ đi, khỏi phải hất ống kính lên cao. */
+    update(dt, clock, seats, camera, near, eye) {
+      clear(dt, camera, eye);
       // đi dạo mà ống kính lùi ra sau bảng thì ẩn bảng, khỏi che cả màn hình
       stand.visible = !(near && (MUG_AT[0] * camera.position.x + MUG_AT[1] * camera.position.z) / MUG.r > MUG.r - 1);
       const x = Math.sin(thug.a) * thug.r, z = Math.cos(thug.a) * thug.r;

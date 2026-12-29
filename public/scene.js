@@ -282,6 +282,7 @@ let ring = [];
 let ringAngles = [];
 let roam = null; // mình đang đi dạo: { x, z, vx, vz, right, ahead: cần gạt, yaw, tilt, at: người đang soi, turn }
 let yaw = 0;     // góc nhìn quanh bàn, 0 là từ ghế mình
+let ride = 0;    // 0 đi bộ, 1 đang lái: khung hình chuyển từ từ giữa hai kiểu
 const wrap = (a) => a - Math.round(a / TURN) * TURN; // về khoảng -π tới π
 const toAngle = (id, at) => walkAngle(Math.max(0, ring.indexOf(id)), at, ring.length);
 /** Chỗ mình đang đứng [phần vòng ghế, khoảng cách tới tâm bàn], để gửi cho cả bàn; null là đang ngồi. */
@@ -417,7 +418,12 @@ function stepRoam(dt) {
   let turn = roam.right * dt * .62 * (full / PACE); // đi ngang thì ống kính vòng theo, bàn luôn nằm trong khung
   if (arc) { // ống kính bám sau xe, đà cũng quay theo
     const a1 = Math.atan2(roam.x, roam.z), da = wrap(a1 - a0), co = Math.cos(da), si = Math.sin(da), { vx, vz } = roam;
-    turn = da + (roam.right ? wrap(a1 - roam.yaw - da) * (1 - Math.exp(-dt * 3)) : 0);
+    // Kéo ống kính từ tốn về hướng nhìn vào bàn; ai đã quay hẳn ra ngoài thì kéo về hướng nhìn ra, để khỏi quật nửa vòng
+    // và khỏi đảo chiều xe đang chạy. Ngón tay còn đang vuốt thì không giành.
+    let off = wrap(a1 - roam.yaw - da);
+    if (Math.abs(off) > Math.PI / 2) off = wrap(off - Math.PI);
+    const most = dt * 2.2;
+    turn = da + (roam.right && !pan?.moved ? Math.max(-most, Math.min(most, off * (1 - Math.exp(-dt * 3)))) : 0);
     roam.vx = vx * co + vz * si; roam.vz = vz * co - vx * si;
   }
   roam.yaw += turn;
@@ -1251,15 +1257,6 @@ export function faceUp() {
 const dummy = new THREE.Object3D();
 let last = performance.now();
 let slow = 0;
-/** Chuồng cao: nó nằm chắn giữa ống kính và chỗ đang nhìn thì ống kính ngóc lên nhìn qua nóc. */
-function clearCell(cam, to) {
-  const dx = cam.x - to.x, dz = cam.z - to.z, ex = to.x - CELL[0], ez = to.z - CELL[1];
-  const a = dx * dx + dz * dz, b = 2 * (ex * dx + ez * dz), q = b * b - 4 * a * (ex * ex + ez * ez - 2.7 ** 2);
-  if (!(q > 0)) return;
-  const near = (-b - Math.sqrt(q)) / (2 * a), far = (-b + Math.sqrt(q)) / (2 * a); // phần đoạn thẳng đi qua chuồng, tính từ chỗ đang nhìn
-  if (far > 0 && near < 1) cam.y = Math.max(cam.y, Math.min(12, to.y + (3.4 - to.y) / Math.max(.25, near)));
-}
-
 export function start(onFrame) {
   renderer.setAnimationLoop((now) => {
     const dt = Math.min(.25, (now - last) / 1000);
@@ -1283,6 +1280,7 @@ export function start(onFrame) {
       // về ghế thì đi vòng theo chiều gần hơn, không bay ngang qua bàn
       if (roam) { stepRoam(dt); yaw = roam.yaw; } else yaw = Math.abs(yaw) < .001 ? 0 : yaw - Math.sign(yaw) * Math.min(Math.abs(yaw) * (1 - Math.exp(-dt * 7)), dt * 4);
       const who = roam?.at && seats.get(roam.at);
+      ride += ((driving() && !who ? 1 : 0) - ride) * (1 - Math.exp(-dt * 5));
       camTo.set(mouse.x * .7, (6.7 + above * 1.9) * far + mouse.y * -.4, (8 - above * 2.3) * far);
       scene.fog.near = 10 * far + 6; scene.fog.far = 10 * far + 32;
       lookTo.set(0, wide ? .55 : -.6, wide ? .1 : 1);
@@ -1298,16 +1296,18 @@ export function start(onFrame) {
         const d = wide ? 11 : 15.5, up = .95 + roam.tilt * .4;
         lookTo.set(CELL[0], wide ? -.2 : -.9, CELL[1]);
         camTo.copy(lookTo).add(polar(yaw, Math.cos(up) * d, Math.sin(up) * d));
-      } else if (roam) { // theo sau lưng nhân vật của mình
-        const d = wide ? 7.8 : 10.5, up = .16 + roam.tilt * .95;
-        // điện thoại: xe thấp hơn người nên hạ điểm nhìn, kẻo hai hàng nút che mất xe
-        lookTo.set(roam.x, roam.top ? 1.05 : driving() ? (wide ? -1.7 : -.9) : .3, roam.z).add(polar(yaw, wide ? -2 : -1.2));
+      } else if (roam) { // theo sau lưng nhân vật của mình; lái xe thì lùi xa và cao hơn chút
+        const d = (wide ? 7.8 : 10.5) + ride * (wide ? 1.6 : .8), up = .16 + roam.tilt * .95 + ride * .06;
+        lookTo.set(roam.x, roam.top ? 1.05 : .3, roam.z).add(polar(yaw, wide ? -2 : -1.2));
         camTo.copy(lookTo).add(polar(yaw, Math.cos(up) * d, Math.sin(up) * d));
+        // xe thấp hơn người: chúc điểm nhìn xuống cho xe nằm trên hàng nút, ống kính giữ nguyên độ cao
+        lookTo.y -= ride * (wide ? (innerHeight < 480 ? 2.9 : 1.9) : 1); // điện thoại nằm ngang: nút chiếm nửa màn, chúc thêm
       }
-      if (roam && !who && !seats.get(meId)?.jail) clearCell(camTo, lookTo);
       if (yaw && !roam) { camTo.applyAxisAngle(Y, yaw); lookTo.applyAxisAngle(Y, yaw); }
     }
-    const k = 1 - Math.exp(-dt * (driving() && !roam.at ? 16 : roam && !roam.at ? 7 : 3)); // xe chạy nhanh thì ống kính phải bám sát
+    // xe chạy nhanh thì ống kính phải bám sát; còn đang ở xa (vừa thôi soi) thì về từ tốn như đi bộ
+    const tail = driving() ? ride * Math.max(0, 1 - camera.position.distanceTo(camTo) / 3) : 0;
+    const k = 1 - Math.exp(-dt * (roam && !roam.at ? 7 + tail * 9 : 3));
     camera.position.lerp(camTo, k);
     look.lerp(lookTo, k);
     camera.lookAt(look);
@@ -1332,7 +1332,9 @@ export function start(onFrame) {
       }
     }
     const near = mode === 'game' && (roam || yaw) ? Math.hypot(camera.position.x, camera.position.z) : 0; // ống kính đang đi vòng quanh thì cách tâm bàn chừng này
-    corners?.update(dt, clock, seats, camera, near);
+    // chỗ cần thấy rõ: mình, hoặc người đang soi; trong chuồng thì thôi
+    const eye = !roam || seats.get(meId)?.jail ? null : roam.at ? seats.get(roam.at) && polar(seats.get(roam.at).a, seats.get(roam.at).r) : polar(Math.atan2(roam.x, roam.z), Math.hypot(roam.x, roam.z));
+    corners?.update(dt, clock, seats, camera, near, eye);
     const boss = seats.get(marker.userData.id);
     if (boss) {
       markerTo.copy(polar(boss.angle, game === 'tienlen' || game === 'baucua' ? 3.08 : 1.55, .03));

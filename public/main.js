@@ -883,6 +883,7 @@ function renderHud() {
   const key = roam ? `roam${JSON.stringify(items)}` : `${s.round}${s.phase}${JSON.stringify(items)}${s.game}${[...selected]}|${s.tl?.trick?.cards}`;
   const wheel = $('actions').querySelector('.acts .car'); // đổi chữ tại chỗ: dựng lại cả cụm thì tuột cần gạt
   if (wheel) wheel.firstChild.data = carText();
+  $('actions').classList.toggle('driving', view.driving()); // màn thấp thì lái xe được gọn bớt nút
   if (key === actionKey) { if (roam && maskKey() !== maskPainted) paintMasks(); return; }
   actionKey = key;
   const scrolled = $('actions').querySelector('.picks.wrap')?.scrollLeft || 0;
