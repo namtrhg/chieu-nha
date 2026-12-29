@@ -1,6 +1,7 @@
 import * as view from './scene.js';
 import * as sound from './sound.js';
-import { EMOTES, PANDA, PUNISH, QUICK, THROWS, chatSound, handSound, moveSounds, quip, resultSound, titles } from '/shared/fun.js';
+import { maskIcon } from './textures.js';
+import { EMOTES, MASKS, PANDA, PUNISH, QUICK, THROWS, chatSound, handSound, moveSounds, quip, resultSound, titles } from '/shared/fun.js';
 import { GAMES, NOTES, STAKES, MAX_BET, MAX_CARDS, MAX_DOORS, MAX_PLAYERS, PLAYER_MIN, DEALER_MIN, canCheck, rankOf, suitOf } from '/shared/rules.js';
 import { beats, combo, moves, suggest } from '/shared/tienlen.js';
 
@@ -103,6 +104,7 @@ function receive(m) {
   else if (m.t === 'gang') view.gang(m.to, m.item);
   else if (m.t === 'emote') onEmote(m);
   else if (m.t === 'walk') onWalk(m);
+  else if (m.t === 'hold') onHold(m);
   else if (m.t === 'jump') view.jump(m.id);
   else if (m.t === 'kick') { view.kick(m.from, m.to, m.panda); if (!m.to) panda(m.from, m.panda); }
   else if (m.t === 'error') {
@@ -406,15 +408,30 @@ const canRoam = () => !!state && !me().inRound;
 let roamSent = null, roamAt = 0; // chỗ đứng đã báo cho cả bàn, và lúc báo
 /** Báo chỗ đứng cho cả bàn, nhiều nhất 5 lần một giây. */
 function tellRoam() {
+  tellHold();
   const at = canRoam() ? view.roamSpot() : null, now = performance.now();
   if (now - roamAt < 200 || at === roamSent || (at && roamSent && Math.abs(at[0] - roamSent[0]) < .001 && Math.abs(at[1] - roamSent[1]) < .03)) return;
   roamAt = now; roamSent = at;
   send(at ? { t: 'walk', at: at[0], r: at[1] } : { t: 'walk', at: null });
 }
+let holdAt = 0;
+/** Báo món đang cầm; lăn chuột đổi món liên tục thì chỉ báo món dừng lại sau cùng. */
+function tellHold() {
+  const m = me(), now = performance.now();
+  if (!view.roaming() || m.hold === holding || now - holdAt < 250) return;
+  holdAt = now;
+  m.hold = holding;
+  send({ t: 'hold', item: holding });
+}
+function onHold({ id, item }) {
+  const p = state?.players.find((q) => q.id === id);
+  if (p) { p.hold = item; view.carry(id, item); }
+}
 function toggleRoam() {
   if (!view.roaming() && !canRoam()) return;
   held.clear();
   view.setRoam(!view.roaming());
+  view.carry(state.me, holding);
   $('roamBtn').blur(); // để phím Space là nhảy chứ không bấm lại nút này
   closeToss();
   $('chat').hidden = true;
@@ -435,7 +452,7 @@ function poke(id) {
   throwHeld(id);
 }
 let holding = Object.hasOwn(THROWS, localStorage.getItem('holding') || '') ? localStorage.getItem('holding') : 'dep'; // món đang cầm
-let bagBox = null, thrownAt = -1e4, kickedAt = -1e4;
+let bagBox = null, maskBox = null, hatBox = null, thrownAt = -1e4, kickedAt = -1e4;
 const REST = 880; // nghỉ giữa hai lần ném, hai cú đá; dài hơn mức của máy chủ một chút
 const rest = (cls) => $('actions').querySelector(cls)?.animate([{ opacity: .4 }, { opacity: 1 }], REST);
 function throwHeld(id = view.aiming()) {
@@ -456,31 +473,60 @@ function look() { view.inspect(view.inspecting() ? null : view.aiming()); }
 function hold(kind) {
   holding = kind;
   localStorage.setItem('holding', kind);
+  holdAt = performance.now();
+  view.carry(state.me, kind);
   paintBag();
 }
-function paintBag() {
-  for (const b of bagBox?.children || []) {
-    b.setAttribute('aria-pressed', b.dataset.kind === holding);
-    if (b.dataset.kind === holding && bagBox.isConnected) bagBox.scrollLeft = b.offsetLeft - (bagBox.clientWidth - b.offsetWidth) / 2;
+/** Tô nút đang chọn trong một hàng, kéo hàng cho thấy nó. */
+function paintTray(box, kind) {
+  for (const b of box?.children || []) {
+    b.setAttribute('aria-pressed', b.dataset.kind === kind);
+    if (b.dataset.kind === kind && box.isConnected) box.scrollLeft = b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2;
   }
-  const name = $('actions').querySelector('.throw small');
-  if (name) name.textContent = THROWS[holding];
+}
+const paintBag = () => paintTray(bagBox, holding);
+/** Một hàng nút hình, trượt ngang được. list: [[khoá, tên, canvas]] */
+function tray(label, list, pick) {
+  const box = el('div', 'bag');
+  box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
+  for (const [kind, name, pic] of list) {
+    const b = el('button');
+    b.type = 'button'; b.dataset.kind = kind; b.title = name; b.setAttribute('aria-label', name);
+    b.append(pic);
+    b.onclick = () => { pick(kind); b.blur(); };
+    box.append(b);
+  }
+  return box;
 }
 /** Hàng đồ để chọn món cầm trên tay; dựng một lần rồi dùng lại. */
 function bag() {
   if (bagBox) return bagBox;
-  bagBox = el('div', 'bag');
-  bagBox.setAttribute('role', 'group'); bagBox.setAttribute('aria-label', 'Món đang cầm');
-  const kinds = Object.keys(THROWS);
-  view.thumbs(kinds).forEach((pic, i) => {
-    const b = el('button');
-    b.type = 'button'; b.dataset.kind = kinds[i]; b.title = THROWS[kinds[i]]; b.setAttribute('aria-label', THROWS[kinds[i]]);
-    b.append(pic);
-    if (i < 9) b.append(el('kbd', '', i + 1));
-    b.onclick = () => { hold(kinds[i]); b.blur(); };
-    bagBox.append(b);
-  });
+  const kinds = Object.keys(THROWS), thumbs = view.thumbs(kinds);
+  bagBox = tray('Món đang cầm', kinds.map((k, i) => [k, THROWS[k], thumbs[i]]), hold);
+  [...bagBox.children].slice(0, 9).forEach((b, i) => b.append(el('kbd', '', i + 1)));
   return bagBox;
+}
+/** Hàng mặt emoji, kế bên là ô chọn đội nón; bấm lại mặt đang đeo thì về mặt thật. */
+let maskLine = null;
+function maskRow() {
+  if (maskLine) return maskLine;
+  maskBox = tray('Mặt nhân vật', Object.entries(MASKS).map(([k, name]) => [k, name, maskIcon(k)]),
+    (kind) => send({ t: 'mask', kind: me().mask === kind ? null : kind }));
+  const label = el('label', 'hat');
+  hatBox = el('input');
+  hatBox.type = 'checkbox';
+  hatBox.onchange = () => { send({ t: 'hat', on: hatBox.checked }); hatBox.blur(); }; // nhả ra để phím W A S D còn ăn
+  label.append(hatBox, 'Đội nón');
+  maskLine = el('div', 'mask-line');
+  maskLine.append(maskBox, label);
+  return maskLine;
+}
+const maskKey = () => `${me().mask}|${me().hat}`;
+let maskPainted = ''; // mặt và nón đang tô trên thanh
+function paintMasks() {
+  maskPainted = maskKey();
+  paintTray(maskBox, me().mask);
+  hatBox.checked = me().hat;
 }
 function nextPerson(id) {
   const list = state.players, i = list.findIndex((p) => p.id === id);
@@ -506,7 +552,7 @@ function personCard(p) {
 }
 function roamItems(items, btn) {
   const p = state.players.find((q) => q.id === view.inspecting());
-  items.push({ bag: true });
+  items.push({ masks: true }, { bag: true });
   if (!p) return items.push({ steer: true });
   items.push(personCard(p));
   btn('Lùi ra', () => view.inspect(null));
@@ -537,7 +583,6 @@ function steerPad() {
   for (const [cls, text, key, fn] of [['throw primary', 'Ném', 'E', () => throwHeld()], ['kick', 'Đá', 'F', kick], ['jump', 'Nhảy', '', hopUp], ['look', 'Soi', 'Q', look]]) {
     const b = el('button', cls, text);
     b.type = 'button';
-    if (cls === 'throw primary') b.append(el('small', '', THROWS[holding]));
     if (key) b.append(el('kbd', '', key));
     // chạm là ăn ngay, tay kia vẫn giữ cần gạt; riêng Soi đổi cả cụm nút nên chờ nhấc tay
     if (fn !== look) b.onpointerdown = (e) => { if (!e.button) fn(); };
@@ -672,10 +717,11 @@ function renderHud() {
 
   // chỉ dựng lại khi thật sự đổi, để ngón tay đang chạm không bị mất nút
   const key = roam ? `roam${JSON.stringify(items)}` : `${s.round}${s.phase}${JSON.stringify(items)}${s.game}${[...selected]}|${s.tl?.trick?.cards}`;
-  if (key === actionKey) return;
+  if (key === actionKey) { if (roam && maskKey() !== maskPainted) paintMasks(); return; }
   actionKey = key;
   const scrolled = $('actions').querySelector('.picks.wrap')?.scrollLeft || 0;
   $('actions').replaceChildren(...items.flatMap((it) => {
+    if (it.masks) return maskRow();
     if (it.bag) return bag();
     if (it.steer) return steerPad();
     if (it.card) {
@@ -707,7 +753,7 @@ function renderHud() {
   }));
   const grid = $('actions').querySelector('.picks.wrap');
   if (grid) grid.scrollLeft = scrolled;
-  if (roam) paintBag();
+  if (roam) { paintBag(); paintMasks(); }
   view.setLift(grid ? grid.offsetHeight + 8 : 0);
 }
 

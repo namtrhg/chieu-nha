@@ -131,6 +131,18 @@ const BUILD = {
     s.bezierCurveTo(0, .14, .03, .2, .1, .2); s.bezierCurveTo(.22, .22, .3, 0, 0, -.2);
     part(g, new THREE.ExtrudeGeometry(s, { depth: .06, bevelSize: .025, bevelThickness: .03, bevelSegments: 4 }), pink, 0, 0, -.03);
   },
+  caulong(g) { // đế bấc ở dưới, vòng lông xoè lên trên
+    const cork = mat(0xf4ead2, { roughness: .8 }), feather = mat(0xffffff, { roughness: .9, side: THREE.DoubleSide }), thread = mat(0x2f8f5b);
+    part(g, new THREE.SphereGeometry(.085, 20, 14), cork, 0, -.19, 0);
+    part(g, new THREE.CylinderGeometry(.087, .087, .05, 20), thread, 0, -.155, 0);
+    const vane = new THREE.BoxGeometry(.062, .22, .006), quill = new THREE.CylinderGeometry(.007, .007, .36, 6);
+    for (let i = 0; i < 14; i++) {
+      const a = i * Math.PI / 7, x = Math.sin(a), z = Math.cos(a);
+      part(g, quill, cork, x * .125, .02, z * .125).rotation.set(.33, a, 0, 'YXZ');
+      part(g, vane, feather, x * .155, .11, z * .155).rotation.set(.33, a + .12, 0, 'YXZ');
+    }
+    for (const [y, r] of [[-.06, .1], [.0, .12]]) part(g, new THREE.TorusGeometry(r, .008, 6, 28), thread, 0, y, 0).rotation.x = Math.PI / 2;
+  },
   tien(g) { // cọc tiền buộc dây
     for (let i = 0; i < 5; i++) part(g, new THREE.BoxGeometry(.46, .028, .23), mat(i % 2 ? 0x7fc4a0 : 0x4fa37c), (i % 2) * .012, -.06 + i * .03, 0);
     part(g, new THREE.BoxGeometry(.09, .16, .245), mat(0xf3d36b), 0, 0, 0);
@@ -155,6 +167,7 @@ export const HITS = {
   bongnuoc: { word: 'Ùm!', sound: 'splash', bits: [0x2f9be0, 0x9ad7ff, 0xe6f6ff], stain: 0x6fc0f2, core: 0xc4e8ff },
   giay: { word: 'Phạch!', sound: 'paper', bits: [0xf8f5ec, 0xffffff, 0xe4dfd0] },
   tim: { word: 'Yêu!', sound: 'kiss', bits: [0xf0386b, 0xff8fb0, 0xffd0de] },
+  caulong: { word: 'Tách!', sound: 'shuttle', bits: [0xffffff, 0xf4ead2, 0x2f8f5b] },
   tien: { word: 'Lụm!', sound: 'cash', bits: [0x7fc4a0, 0x4fa37c, 0xf3d36b] },
 };
 const made = new Map();

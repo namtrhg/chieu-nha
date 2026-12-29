@@ -4,7 +4,7 @@ import { GAMES, NOTES } from '/shared/rules.js';
 import { KICK_REACH, SEAT_R, WALK_FAR, WALK_NEAR, kindly, seatAngle, walkAngle } from '/shared/fun.js';
 import { dealSize } from '/shared/tienlen.js';
 import { faceTexture, backTexture, drumTexture, floorTexture, glowTexture, noteTexture } from './textures.js';
-import { makeAvatar } from './avatars.js';
+import { RELEASE, makeAvatar } from './avatars.js';
 import { makeProp, makeBits, HITS } from './props.js';
 import { titles } from '/shared/fun.js';
 
@@ -292,6 +292,9 @@ export function setRoam(on) {
     roam = { x: 0, z: NEAR + .3, vx: 0, vz: 0, px: 0, pz: 0, right: 0, ahead: 0, yaw: 0, tilt: .26, at: null, turn: 0 };
     seat.avatar = makeAvatar(seat.look);
     seat.avatar.punish(seat.punish);
+    seat.avatar.setMask(seat.mask);
+    seat.avatar.setHat(seat.hat);
+    seat.avatar.hold(seat.hold);
     seat.avatar.setTitle(seat.title);
     seat.face = seat.a = 0; seat.r = roam.z; seat.jumpAt = -9; // đứng sẵn đúng chỗ, khỏi tính là vừa bước lùi
     scene.add(seat.avatar.root);
@@ -327,6 +330,13 @@ export function inspect(id) {
 export function stroll(id, to) {
   const seat = seats.get(id);
   if (seat) seat.walk = to;
+}
+/** Đổi món cầm trên tay; chỉ thấy lúc người đó đang đi dạo. */
+export function carry(id, kind) {
+  const seat = seats.get(id);
+  if (!seat || seat.hold === kind) return;
+  seat.hold = kind;
+  seat.avatar?.hold(kind);
 }
 function stepRoam(dt) {
   const s = Math.sin(roam.yaw), c = Math.cos(roam.yaw), k = 1 - Math.exp(-dt * 12);
@@ -602,7 +612,7 @@ export function sync(s) {
   for (const p of s.players) {
     let seat = seats.get(p.id);
     if (!seat) {
-      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look), look: p.look, title: null, walk: null, r: SEAT_R, y: -.75, jumpAt: -9 };
+      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look), look: p.look, title: null, mask: null, hat: false, hold: null, walk: null, r: SEAT_R, y: -.75, jumpAt: -9 };
       seat.a = p.walk == null ? seat.angle : toAngle(p.id, p.walk[0]);
       seat.face = seat.a;
       if (p.walk != null) seat.r = p.walk[1];
@@ -612,6 +622,9 @@ export function sync(s) {
     }
     seat.to = angles.get(p.id);
     seat.walk = p.walk; seat.gone = p.left;
+    if (seat.mask !== p.mask) { seat.mask = p.mask; seat.avatar?.setMask(p.mask); }
+    if (seat.hat !== p.hat) { seat.hat = p.hat; seat.avatar?.setHat(p.hat); }
+    if (p.id !== meId) carry(p.id, p.hold); // món của mình thì theo nút vừa bấm, khỏi chờ máy chủ
     if (seat.punish === undefined || s.phase !== 'result') punish(p.id, seat, p.punish); // vừa hết ván thì chờ lật bài, xem celebrate
     const bet = tienlen || s.phase === 'result' || s.phase === 'waiting' ? 0 : p.bet * p.doors;
     if (bet !== seat.bet) {
@@ -721,16 +734,14 @@ const headOf = (id, out) => {
 /** Ném đồ từ người này sang người kia. panda: mặt gấu trúc hiện lúc trúng, máy chủ chọn sẵn. */
 export function toss(from, to, kind, panda) {
   if (document.hidden || !seats.has(from) || !seats.has(to) || !HITS[kind]) return;
-  const m = makeProp(kind);
-  const by = seats.get(from);
+  const m = makeProp(kind), by = seats.get(from), windup = by.avatar ? RELEASE : 0; // mình đang ngồi thì không có tay để vung
   const a = isLens(from) ? polar(0, 3.3, .6) : polar(by.a, by.r - (by.r > SEAT_R + .5 ? 0 : .45), by.y + 1.35);
-  by.watch = { id: to, till: clock + .5 };
-  m.position.copy(a);
+  by.watch = { id: to, till: clock + .75 };
+  m.visible = false;
   m.scale.setScalar(1.5);
   scene.add(m);
-  seats.get(from).avatar?.toss();
-  tossed.push({ m, a, to, kind, panda, t: 0, spin: 7 + Math.random() * 6 });
-  hooks.sound('whoosh', panOf(from));
+  by.avatar?.toss(kind);
+  tossed.push({ m, a, from, to, kind, panda, t: -windup / FLIGHT, spin: 7 + Math.random() * 6 });
 }
 /** Ném hội đồng: món đồ to gấp ba rơi từ trên trời, sau khi cú ném cuối vừa trúng. */
 export function gang(to, kind) {
@@ -740,10 +751,11 @@ export function gang(to, kind) {
   scene.add(m);
   tossed.push({ m, to, kind, giant: true, t: -1.1, spin: 2 });
 }
+const FLIGHT = .7; // giây bay từ tay tới mặt
 function updateTossed(dt) {
   for (let i = tossed.length - 1; i >= 0; i--) {
     const f = tossed[i];
-    f.t += dt / .7;
+    f.t += dt / FLIGHT;
     if (!seats.has(f.to)) { f.m.removeFromParent(); tossed.splice(i, 1); continue; }
     headOf(f.to, vA);
     if (f.giant && f.t < 1) {
@@ -754,6 +766,12 @@ function updateTossed(dt) {
       f.m.rotation.set(f.t * f.spin, f.t * 2, 0);
       f.m.scale.setScalar(isLens(f.to) ? 1.2 : 4.5);
       continue;
+    }
+    if (f.t < 0) continue; // còn đang lấy đà, món nằm trong tay
+    if (!f.giant && !f.m.visible) { // vừa rời tay
+      f.m.visible = true;
+      seats.get(f.from)?.avatar?.hand(f.a);
+      hooks.sound('whoosh', seats.has(f.from) ? panOf(f.from) : 0);
     }
     if (f.t < 1) {
       f.m.position.lerpVectors(f.a, vA, f.t);

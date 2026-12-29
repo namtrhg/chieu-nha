@@ -59,10 +59,10 @@ export function resultSound(s, rnd = Math.random) {
 export const THROWS = {
   dep: 'Dép', cachua: 'Cà chua', trung: 'Trứng', hoa: 'Hoa', bia: 'Bia', cut: 'Cứt',
   duahau: 'Dưa hấu', banhkem: 'Bánh kem', saurieng: 'Sầu riêng', mamtom: 'Mắm tôm', ca: 'Cá', ga: 'Gà',
-  chao: 'Chảo', gach: 'Gạch', bongnuoc: 'Bóng nước', giay: 'Giấy', tim: 'Tim', tien: 'Tiền',
+  chao: 'Chảo', gach: 'Gạch', bongnuoc: 'Bóng nước', giay: 'Giấy', tim: 'Tim', tien: 'Tiền', caulong: 'Cầu lông',
 };
 /** Món máy ném khi trả đũa. */
-export const REVENGE = ['dep', 'cachua', 'trung', 'cut', 'duahau', 'banhkem', 'saurieng', 'mamtom', 'ca', 'ga', 'chao', 'gach', 'bongnuoc', 'giay'];
+export const REVENGE = ['dep', 'cachua', 'trung', 'cut', 'duahau', 'banhkem', 'saurieng', 'mamtom', 'ca', 'ga', 'chao', 'gach', 'bongnuoc', 'giay', 'caulong'];
 
 const BOT_LINES = {
   win: ['Ăn rồi, tối nay có phở!', 'Hay không bằng hên', 'Cho xin ít lộc nha', 'Dễ như ăn kẹo', 'Há há há!', 'Tiền về, tiền về!'],
@@ -91,6 +91,10 @@ export const EMOTES = {
   lay: { name: 'Lạy', text: 'Con lạy cả bàn!', fx: 'bow' },
   vo: { name: 'Vỗ bàn', text: 'Rầm rầm rầm!', fx: 'slam' },
   leu: { name: 'Lêu lêu', text: 'Lêu lêu!', fx: 'tease' },
+};
+/** Mặt emoji thay cho mặt nhân vật: tên file trong public/masks (không đuôi) -> tên nút, xếp theo thứ tự trên thanh chọn. */
+export const MASKS = {
+  kinh: 'Đeo kính', dien: 'Điệu', buon: 'Buồn', gian: 'Giận', yeu: 'Yêu đời', moi: 'Môi tều', cuoi: 'Cười', lanh: 'Tỉnh bơ',
 };
 export const GANG = 3; // từng này người cùng ném một người thì đồ khổng lồ rơi xuống
 

@@ -401,7 +401,7 @@ test('đổi cược: rút lại được tới khi chia bài, cả bàn đặt 
   room.bet(x, 20000, 2);
   assert.ok(room.soon);
   await wait(100);
-  assert.equal(room.phase, 'play');
+  assert.ok(['play', 'result'].includes(room.phase), room.phase); // cái được chia xì dách thì có kết quả ngay
   assert.deepEqual([x.bet, x.hands.length], [20000, 2]);
   room.unbet(x); // chia rồi thì thôi
   assert.equal(x.bet, 20000);
@@ -542,6 +542,57 @@ test('động tác: cả bàn thấy, tên lạ và bấm dồn dập bị bỏ 
   const seen = (c) => c.log.filter((m) => m.t === 'emote').map((m) => [m.id, m.kind]);
   await b.until((c) => seen(c).length === 2);
   assert.deepEqual(seen(b), [[a.state.me, 'mua'], [a.state.me, 'khoc']]);
+});
+
+test('mặt emoji: cả bàn thấy, người vào sau cũng thấy, null là về mặt thật, tên lạ bị bỏ qua', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'A' });
+  await a.until((c) => c.state);
+  const id = a.state.me, mask = (c) => c.state?.players.find((p) => p.id === id)?.mask;
+  assert.equal(mask(a), null);
+  a.send({ t: 'mask', kind: 'kinh' });
+  await a.until((c) => mask(c) === 'kinh');
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'B' });
+  await b.until((c) => mask(c) === 'kinh');
+  for (const kind of ['constructor', ['gian'], 7, undefined]) a.send({ t: 'mask', kind });
+  a.send({ t: 'chat', text: 'xong' });
+  await b.until((c) => c.log.some((m) => m.t === 'chat' && m.text === 'xong'));
+  assert.equal(mask(b), 'kinh');
+  a.send({ t: 'mask', kind: null });
+  await b.until((c) => mask(c) === null);
+});
+
+test('nón: bật tắt được, cả bàn và người vào sau đều thấy, giá trị lạ bị bỏ qua', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'A' });
+  await a.until((c) => c.state);
+  const id = a.state.me, hat = (c) => c.state?.players.find((p) => p.id === id)?.hat;
+  assert.equal(hat(a), false); // mặc định đầu trần
+  a.send({ t: 'hat', on: true });
+  await a.until((c) => hat(c) === true);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'B' });
+  await b.until((c) => hat(c) === true);
+  for (const on of [1, 'true', null, undefined]) a.send({ t: 'hat', on });
+  a.send({ t: 'chat', text: 'xong' });
+  await b.until((c) => c.log.some((m) => m.t === 'chat' && m.text === 'xong'));
+  assert.equal(hat(b), true);
+  a.send({ t: 'hat', on: false });
+  await b.until((c) => hat(c) === false);
+});
+
+test('món cầm trên tay: người khác thấy, người vào sau cũng thấy, món lạ bị bỏ qua', async (t) => {
+  const { url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'A' });
+  await a.until((c) => c.state);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'B' });
+  await b.until((c) => c.state?.players.length === 2);
+  const id = a.state.me, holds = (c) => c.log.filter((m) => m.t === 'hold').map((m) => [m.id, m.item]);
+  for (const item of ['constructor', null, ['dep'], 'dep', 'dep', 'chao']) a.send({ t: 'hold', item });
+  await b.until((c) => holds(c).length === 2);
+  assert.deepEqual([holds(b), holds(a)], [[[id, 'dep'], [id, 'chao']], []]);
+  const c = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'C' });
+  await c.until((x) => x.state);
+  assert.equal(c.state.players.find((p) => p.id === id).hold, 'chao');
 });
 
 test('đi dạo: chỉ người không vào ván, cả bàn thấy, ván mới thì về ghế, không lộ bài', async (t) => {
@@ -742,7 +793,7 @@ test('tin sai kiểu không làm sập máy chủ, trang dò được đường 
   a.send({ t: 'join', mode: 'create', name: bad, game: bad });
   await a.until((c) => c.state);
   assert.match(a.state.players[0].name, /^Khách /);
-  for (const m of [{ t: 'setGame', game: bad }, { t: 'chat', text: bad }, { t: 'throw', id: bad, item: bad }, { t: 'emote', kind: bad }, { t: 'walk', at: bad, r: bad }, { t: 'walk', at: .1, r: bad }, { t: 'walk' }, { t: 'jump', id: bad }, { t: 'setStake', amount: bad }]) a.send(m);
+  for (const m of [{ t: 'setGame', game: bad }, { t: 'chat', text: bad }, { t: 'throw', id: bad, item: bad }, { t: 'emote', kind: bad }, { t: 'mask', kind: bad }, { t: 'mask' }, { t: 'hat', on: bad }, { t: 'hold', item: bad }, { t: 'walk', at: bad, r: bad }, { t: 'walk', at: .1, r: bad }, { t: 'walk' }, { t: 'jump', id: bad }, { t: 'setStake', amount: bad }]) a.send(m);
   a.send({ t: 'chat', text: 'còn sống' });
   await a.until((c) => c.log.some((m) => m.t === 'chat' && m.text === 'còn sống'));
 });

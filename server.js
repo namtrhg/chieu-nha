@@ -20,9 +20,9 @@ const MOUNTS = {
 };
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg',
+  '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg',
 };
-const PACKED = /^(font|audio|image\/jpeg)/; // đã nén sẵn và ít khi đổi
+const PACKED = /^(font|audio|image\/(jpeg|webp))/; // đã nén sẵn và ít khi đổi
 const MAX_ROOMS = 500;
 const MAX_CONNECTIONS = 2000;
 const MAX_LISTED = 50; // số bàn hiện ở sảnh
@@ -203,6 +203,9 @@ export function createGame({ times = {} } = {}) {
           return text && room.chat(player, text);
         }
         case 'emote': return room.emote(player, m.kind);
+        case 'mask': return room.setMask(player, m.kind);
+        case 'hat': return room.setHat(player, m.on);
+        case 'hold': return room.hold(player, m.item);
         case 'walk': return room.walk(player, m.at, m.r);
         case 'jump': return room.jump(player);
         case 'kick': return room.kick(player, m.id);

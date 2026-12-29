@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { GAMES, NOTES, STAKES, validBet, nextBanker, canCheck, PLAYER_MIN, DEALER_MIN, MAX_CARDS, MAX_DOORS, MAX_PLAYERS } from './shared/rules.js';
 import { TienLen, dealSize, suggest } from './shared/tienlen.js';
-import { EMOTES, GANG, KICK_REACH, PANDA, SEAT_R, THROWS, REVENGE, WALK_FAR, WALK_NEAR, botLine, kindly, mcLine, pandaHit, pandaResult, punished, seatAngle, smelly, walkAngle } from './shared/fun.js';
+import { EMOTES, GANG, KICK_REACH, MASKS, PANDA, SEAT_R, THROWS, REVENGE, WALK_FAR, WALK_NEAR, botLine, kindly, mcLine, pandaHit, pandaResult, punished, seatAngle, smelly, walkAngle } from './shared/fun.js';
 
 const HISTORY = 200;
 // Tên máy kèm ngoại hình tương ứng trong public/avatars.js
@@ -63,7 +63,7 @@ export class Room {
     if (used.has(look)) look = [...Array(MAX_PLAYERS).keys()].find((i) => !used.has(i));
     const p = {
       id, token, name, ws, bot, look,
-      left: false, graceTimer: null, lostAt: 0, sat: 0, place: 9, tossed: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, kicked: 0, faced: 0, punish: null, walk: null, ...this.blank(),
+      left: false, graceTimer: null, lostAt: 0, sat: 0, place: 9, tossed: 0, pelted: [], ganged: 0, emoted: 0, jumped: 0, kicked: 0, faced: 0, punish: null, mask: null, hat: false, hold: null, walk: null, ...this.blank(),
     };
     this.players.push(p);
     this.broadcast();
@@ -637,6 +637,27 @@ export class Room {
     for (const x of this.players) this.send(x, { t: 'emote', id: p.id, kind });
   }
 
+  /** Đổi mặt nhân vật thành emoji, giữ tới khi đổi tiếp; kind = null là về mặt thật. */
+  setMask(p, kind) {
+    if (kind !== null && (typeof kind !== 'string' || !Object.hasOwn(MASKS, kind)) || p.mask === kind) return;
+    p.mask = kind;
+    this.broadcast();
+  }
+
+  /** Đội nón hay để đầu trần; ai mới vào cũng đầu trần. */
+  setHat(p, on) {
+    if (typeof on !== 'boolean' || p.hat === on) return;
+    p.hat = on;
+    this.broadcast();
+  }
+
+  /** Món đang cầm trên tay lúc đi dạo, để cả bàn cùng thấy. */
+  hold(p, item) {
+    if (typeof item !== 'string' || !Object.hasOwn(THROWS, item) || p.hold === item) return;
+    p.hold = item;
+    for (const x of this.players) if (x !== p) this.send(x, { t: 'hold', id: p.id, item });
+  }
+
   /**
    * Người không vào ván đi quanh phòng. Mỗi máy xếp ghế một kiểu nên chỗ đứng là [at, r]:
    * phần vòng bàn tính từ ghế của mình (0 tới 1) và khoảng cách tới tâm bàn. at = null là về ghế.
@@ -724,7 +745,7 @@ export class Room {
       hostId: this.host?.id, me: me.id,
       players: this.players.map((p) => ({
         id: p.id, name: p.name, bot: p.bot, look: p.look, bet: p.bet, doors: p.doors, net: this.book.get(p.id)?.net ?? 0, streak: this.book.get(p.id)?.streak ?? 0,
-        inRound: p.inRound, delta: p.delta, left: p.left, punish: p.punish, walk: p.walk, online: p.bot || !!p.ws,
+        inRound: p.inRound, delta: p.delta, left: p.left, punish: p.punish, mask: p.mask, hat: p.hat, hold: p.hold, walk: p.walk, online: p.bot || !!p.ws,
         hands: (p.hands || []).map((h) => ({
           shown: h.shown, done: h.done, checked: h.checked, against: h.against, delta: h.delta, count: h.cards.length,
           cards: h.shown || p === me ? h.cards : null,

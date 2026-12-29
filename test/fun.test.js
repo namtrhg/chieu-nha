@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { chatSound, handSound, mcLine, moveSounds, resultSound, titles, punished, EMOTES, PUNISH, QUICK, THROWS, PANDA, pandaHit, pandaResult } from '../shared/fun.js';
+import { chatSound, handSound, mcLine, moveSounds, resultSound, titles, punished, EMOTES, MASKS, PUNISH, QUICK, THROWS, PANDA, pandaHit, pandaResult } from '../shared/fun.js';
 
 // lá = chất * 13 + hạng - 1
 test('nặn xong: quắc thì xì hơi, bài đẹp thì trầm trồ', () => {
@@ -109,4 +109,9 @@ test('hết ván: ai ăn ai thua đều có mặt gấu trúc, huề thì không
   assert.deepEqual(end(['a', -10], ['b', 40], ['c', 10], ['d', -40], ['e', 0]), [['a', 'thua'], ['b', 'dam'], ['c', 'thang'], ['d', 'chay']]);
   assert.deepEqual(end(['cái', -60, 0], ['a', 20, 20], ['b', 40]), [['cái', 'chay'], ['a', 'thang'], ['b', 'dam']]); // cái không đặt cược: so với mức nhỏ nhất
   assert.deepEqual(end(['a', 0], ['b', 0]), []);
+});
+
+test('mặt emoji: mỗi tên trong MASKS có đúng một ảnh', async () => {
+  const files = (await readdir(new URL('../public/masks', import.meta.url))).filter((f) => f.endsWith('.webp'));
+  assert.deepEqual(files.sort(), Object.keys(MASKS).map((k) => `${k}.webp`).sort());
 });

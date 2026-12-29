@@ -60,6 +60,33 @@ export function faceTexture(card) {
   if (!faces.has(card)) faces.set(card, drawFace(card));
   return faces.get(card);
 }
+const masks = new Map();
+function mask(kind) {
+  if (!masks.has(kind)) {
+    const S = 320, [icon, pen] = canvas(S, S), [round, g] = canvas(S, S), texture = toTexture(round), img = new Image();
+    img.onload = () => {
+      pen.drawImage(img, 0, 0, S, S);
+      // mặt đeo lên đầu: ảnh phóng gần kín hình tròn, góc hụt lấp bằng màu lông trên trán, mép mờ dần vào da
+      const [r, gr, b] = pen.getImageData(S * .4, S * .16, 1, 1).data, D = S * 1.11;
+      g.fillStyle = `rgb(${r} ${gr} ${b})`;
+      g.fillRect(0, 0, S, S);
+      g.drawImage(img, (S - D) / 2, (S - D) / 2 - S * .05, D, D); // nhích lên cho miệng khỏi sát cằm
+      const rim = g.createRadialGradient(S / 2, S / 2, S * .465, S / 2, S / 2, S * .497);
+      rim.addColorStop(0, '#000'); rim.addColorStop(1, 'transparent');
+      g.globalCompositeOperation = 'destination-in';
+      g.fillStyle = rim;
+      g.fillRect(0, 0, S, S);
+      texture.needsUpdate = true;
+    };
+    img.src = `/masks/${kind}.webp?v=2`; // thay ảnh cùng tên thì tăng số này: trình duyệt giữ ảnh cũ cả ngày
+    masks.set(kind, { icon, texture });
+  }
+  return masks.get(kind);
+}
+/** Mặt emoji đã bo tròn theo đầu nhân vật, dùng chung cho mọi người. */
+export const maskTexture = (kind) => mask(kind).texture;
+/** Nguyên cái đầu, để đặt lên nút chọn. */
+export const maskIcon = (kind) => mask(kind).icon;
 function drawFace(card) {
   const r = rankOf(card), s = suitOf(card);
   const [c, g] = cardBase('#fdf8ec');
