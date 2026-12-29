@@ -20,9 +20,11 @@ const MOUNTS = {
 };
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg',
+  '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.webp': 'image/webp', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg',
 };
-const PACKED = /^(font|audio|image\/(jpeg|webp))/; // đã nén sẵn và ít khi đổi
+const PACKED = /^(font|audio|image\/(jpeg|png|webp))/; // đã nén sẵn và ít khi đổi
+// Đặt canonical ở header chứ không ở HTML: link mời (?ban=) không được trỏ về trang chủ, kẻo bấm ảnh xem trước lại không vào bàn.
+const CANONICAL = '<https://game.miso.com.vn/>; rel="canonical"';
 const MAX_ROOMS = 500;
 const MAX_CONNECTIONS = 2000;
 const MAX_LISTED = 50; // số bàn hiện ở sảnh
@@ -60,6 +62,7 @@ async function serveStatic(req, res) {
       'Cache-Control': mount.startsWith('/vendor') || PACKED.test(type) ? 'public, max-age=86400' : 'no-cache',
       'X-Content-Type-Options': 'nosniff',
     };
+    if (url === '/index.html' && !/[?&]ban=/.test(req.url)) headers.Link = CANONICAL;
     if (!PACKED.test(type)) {
       headers.Vary = 'Accept-Encoding';
       if (/\bgzip\b/.test(req.headers['accept-encoding'])) {
@@ -213,6 +216,7 @@ export function createGame({ times = {} } = {}) {
         case 'hold': return room.hold(player, m.item);
         case 'walk': return room.walk(player, m.at, m.r, m.top);
         case 'smoke': return room.puff(player, m.on);
+        case 'car': return room.drive(player, m.on);
         case 'bribe': return room.bribe(player);
         case 'pace': return room.pace(player, m.x, m.z);
         case 'jump': return room.jump(player);

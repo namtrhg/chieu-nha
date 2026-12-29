@@ -41,7 +41,7 @@ test('kết quả ván: tiếng theo ăn thua của mình', () => {
 test('tiếng nào được gọi cũng có trong sound.js', async () => {
   const code = await readFile(new URL('../public/sound.js', import.meta.url), 'utf8');
   const have = new Set([...code.matchAll(/^ {2}(\w+): \(\) =>/gm)].map((m) => m[1]));
-  const used = ['fart', 'cheer', 'oink', 'squeak', 'whistle', 'boing', 'crickets', 'laugh', 'win', 'rimshot', 'trombone', 'fall', 'chop', 'turn', 'chip', 'flip', 'deal', 'rattle', 'zap', 'spark', 'siren', 'gate', ...Object.values(EMOTES).map((e) => e.fx), 'slam', 'splat', 'getout', 'fahh', ...QUICK.map((q) => q.fx).filter(Boolean)];
+  const used = ['fart', 'cheer', 'oink', 'squeak', 'whistle', 'boing', 'crickets', 'laugh', 'win', 'rimshot', 'trombone', 'fall', 'chop', 'turn', 'chip', 'flip', 'deal', 'rattle', 'zap', 'spark', 'netpo', 'gate', ...Object.values(EMOTES).map((e) => e.fx), 'slam', 'splat', 'getout', 'fahh', ...QUICK.map((q) => q.fx).filter(Boolean)];
   for (const name of used) assert.ok(have.has(name), name);
   assert.equal(chatSound('Bủm!'), 'fart');
   assert.equal(chatSound('xin chào'), undefined);

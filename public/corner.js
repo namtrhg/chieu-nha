@@ -1,4 +1,4 @@
-// Hai góc phòng: chuồng có cảnh sát canh, và góc hút thuốc. Chỗ đặt nằm trong shared/fun.js, máy nào cũng như nhau.
+// Hai góc phòng: chuồng có du côn canh, và góc hút thuốc. Chỗ đặt nằm trong shared/fun.js, máy nào cũng như nhau.
 import * as THREE from 'three';
 import { CELL, SMOKE, WALK_NEAR, toPen } from '/shared/fun.js';
 import { makeAvatar } from './avatars.js';
@@ -19,7 +19,7 @@ const AT_SMOKE = spots(smoke, [[-1, -.1], [1, -.1], [0, .95], [-1.15, .85], [1.1
 export const cellSpot = (i) => IN_CELL[i % IN_CELL.length], smokeSpot = (i) => AT_SMOKE[i % AT_SMOKE.length];
 const POST = local(cell, -PEN.W - .85, -PEN.D + .1); // đứng phía gần giữa khung hình
 /** Vật cứng, đi dạo thì phải vòng qua: [x, z, bán kính]. */
-const MUG = local(cell, -PEN.W - 2.05, -.3); // bảng truy nã: cạnh chuồng, phía giữa sân, chuồng không che
+const MUG = local(cell, -PEN.W - 2.05, -.3); // bảng sổ đen: cạnh chuồng, phía giữa sân, chuồng không che
 const MUG_AT = [Math.sin(MUG.a) * MUG.r, Math.cos(MUG.a) * MUG.r];
 export const SOLID = [[...CELL, 2.75], [...SMOKE, .55], [...MUG_AT, .6]];
 /** Người này đã ở trong song chưa. */
@@ -65,7 +65,7 @@ export function makeCorners({ scene, calm, sound, burst }) {
     return g;
   };
 
-  // tấm tròn mờ: dùng cho khói và quầng đèn còi
+  // tấm tròn mờ: dùng cho khói và quầng đèn nháy
   const dab = document.createElement('canvas');
   dab.width = dab.height = 64;
   {
@@ -123,8 +123,8 @@ export function makeCorners({ scene, calm, sound, burst }) {
     if (z > 0) put(pen, new THREE.SphereGeometry(.14, 16, 12), gold, x, H + .7, z);
   }
 
-  // đèn còi trên hai trụ trước: có người trong chuồng thì quay xanh đỏ
-  const sirens = [[-1, 0xff3525], [1, 0x2f7bff]].map(([s, color]) => {
+  // đèn nháy trên hai trụ trước: có người trong chuồng thì chớp đỏ vàng
+  const lamps = [[-1, 0xff3525], [1, 0xffb02f]].map(([s, color]) => {
     const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .25, roughness: .3 });
     put(pen, new THREE.CylinderGeometry(.17, .19, .09, 16), iron, s * W, H + .63, -D);
     put(pen, new THREE.SphereGeometry(.15, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat, s * W, H + .67, -D).scale.y = 1.35;
@@ -159,7 +159,7 @@ export function makeCorners({ scene, calm, sound, burst }) {
   const link = new THREE.TorusGeometry(.07, .022, 6, 12);
   for (let i = 0; i < 5; i++) put(pen, link, iron, W - .8 - i * .11, .27, -D + .62 + i * .04).rotation.set(i % 2 ? 0 : Math.PI / 2, 0, 0);
 
-  // ---------- bảng truy nã ----------
+  // ---------- sổ đen ----------
   const stand = place(MUG);
   const poster = document.createElement('canvas');
   poster.width = 512; poster.height = 640;
@@ -186,12 +186,12 @@ export function makeCorners({ scene, calm, sound, burst }) {
       g.fillStyle = color; g.font = `800 ${size}px Phudu, "Be Vietnam Pro", sans-serif`;
       g.fillText(text, 256, y, 450);
     };
-    write('TRUY NÃ', 74, 96, '#8e1b12');
+    write('SỔ ĐEN', 74, 96, '#8e1b12');
     g.fillStyle = '#cdbb8c'; g.fillRect(96, 134, 320, 270);
     if (!top) {
       write('?', 274, 190, '#8a744a');
       write('Chưa ai hư', 474, 60);
-      write('Ném, chích nhiều là lên bảng', 548, 34);
+      write('Ném, chích nhiều là vô sổ', 548, 34);
     } else {
       const img = photo(top.pic);
       if (img) { // giữ đúng tỉ lệ ảnh, nằm gọn trong khung
@@ -209,7 +209,7 @@ export function makeCorners({ scene, calm, sound, burst }) {
         g.strokeStyle = '#b3160c'; g.lineWidth = 10; g.strokeRect(-216, -52, 432, 104);
         g.fillStyle = 'rgba(255,240,215,.82)'; g.fillRect(-211, -47, 422, 94);
         g.fillStyle = '#b3160c'; g.font = '800 62px Phudu, "Be Vietnam Pro", sans-serif';
-        g.fillText('ĐÃ ĐÚT LÓT', 0, 6, 400);
+        g.fillText('ĐÃ CHUỘC', 0, 6, 400);
         g.restore();
       }
     }
@@ -286,17 +286,17 @@ export function makeCorners({ scene, calm, sound, burst }) {
   }
   const dark = () => { if (bolts[0].visible) for (const m of bolts) m.visible = false; };
 
-  // ---------- cảnh sát ----------
-  const cop = { ...POST, face: POST.a, avatar: makeAvatar('cop') };
-  cop.avatar.setHat(true);
-  cop.avatar.hold('duicui');
-  scene.add(cop.avatar.root);
+  // ---------- du côn ----------
+  const thug = { ...POST, face: POST.a, avatar: makeAvatar('thug') };
+  thug.avatar.setHat(true);
+  thug.avatar.hold('gaybong');
+  scene.add(thug.avatar.root);
   const jobs = []; // người chờ bị bắt: { id, step, t, a, r: chỗ xuất phát của bước này }
-  const begin = (job, step) => Object.assign(job, { step, t: 0, a: cop.a, r: cop.r });
+  const begin = (job, step) => Object.assign(job, { step, t: 0, a: thug.a, r: thug.r });
   function runTo(job, a, r, secs, dt) {
     const q = Math.min(1, job.t / secs), k = ease(q), gap = wrap(a - job.a);
-    cop.a = job.a + gap * k;
-    cop.r = Math.max(WALK_NEAR - .3, job.r + (r - job.r) * k + Math.sin(q * Math.PI) * Math.min(1, Math.abs(gap)));
+    thug.a = job.a + gap * k;
+    thug.r = Math.max(WALK_NEAR - .3, job.r + (r - job.r) * k + Math.sin(q * Math.PI) * Math.min(1, Math.abs(gap)));
     return q >= 1;
   }
   function patrol(dt, clock, seats) {
@@ -315,8 +315,8 @@ export function makeCorners({ scene, calm, sound, burst }) {
       seat.avatar?.fry(true);
     } else if (job.step === 'zap') {
       if (!seat.avatar) return void begin(job, 'home');
-      cop.look = seat;
-      cop.avatar.hand(from);
+      thug.look = seat;
+      thug.avatar.hand(from);
       seat.avatar.root.getWorldPosition(to); to.y += 1.1;
       if (job.t < ZAP) {
         crackle(clock);
@@ -324,20 +324,20 @@ export function makeCorners({ scene, calm, sound, burst }) {
         return;
       }
       for (let i = 0; i < 4; i++) puff(p0.copy(to).add(dir.set((Math.random() - .5) * .5, .5 + i * .15, 0)), 0x6b625c, .7);
-      cop.look = null;
+      thug.look = null;
       begin(job, 'walk');
-    } else if (job.step === 'walk') { // đi sát sau lưng, tay lăm lăm dùi cui
+    } else if (job.step === 'walk') { // đi sát sau lưng, tay lăm lăm gậy
       const near = inside(seat);
       const k = 1 - Math.exp(-dt * 6);
-      if (seat.r < cell.r - PEN.D - 1.3 || Math.abs(wrap(cell.a - seat.a)) > .3) { cop.a += wrap(seat.a + 1.1 / seat.r - cop.a) * k; cop.r += (Math.max(WALK_NEAR, seat.r + .55) - cop.r) * k; } else cop.look = seat;
-      if (near || job.t > 9) { cop.look = null; begin(job, 'home'); }
+      if (seat.r < cell.r - PEN.D - 1.3 || Math.abs(wrap(cell.a - seat.a)) > .3) { thug.a += wrap(seat.a + 1.1 / seat.r - thug.a) * k; thug.r += (Math.max(WALK_NEAR, seat.r + .55) - thug.r) * k; } else thug.look = seat;
+      if (near || job.t > 9) { thug.look = null; begin(job, 'home'); }
     } else if (runTo(job, POST.a, POST.r, HOME, dt)) jobs.shift();
     if (jobs[0] && !jobs[0].step) begin(jobs[0], 'come');
   }
 
   let shut = true, breath = 0;
   return {
-    /** Danh sách truy nã máy chủ gửi, người mới nhất đứng đầu. */
+    /** Sổ đen máy chủ gửi, người mới nhất đứng đầu. */
     mugs(list = []) {
       const key = JSON.stringify(list);
       if (key === drawn) return;
@@ -349,29 +349,29 @@ export function makeCorners({ scene, calm, sound, burst }) {
       const job = { id };
       jobs.push(job);
       if (jobs.length === 1) begin(job, 'come');
-      sound('siren', id);
+      sound('netpo', id);
     },
     /** Đang bị canh, bị chích hay chờ tới lượt: đứng yên tại chỗ. */
     held: (id) => jobs.some((j) => j.id === id && j.step !== 'walk' && j.step !== 'home'),
     chasing: (id) => jobs.some((j) => j.id === id),
-    clear() { jobs.length = 0; dark(); Object.assign(cop, POST, { face: POST.a, look: null }); for (const f of puffs) { f.life = 0; f.s.visible = false; } },
+    clear() { jobs.length = 0; dark(); Object.assign(thug, POST, { face: POST.a, look: null }); for (const f of puffs) { f.life = 0; f.s.visible = false; } },
     update(dt, clock, seats, camera, near) {
       // đi dạo mà ống kính lùi ra sau bảng thì ẩn bảng, khỏi che cả màn hình
       stand.visible = !(near && (MUG_AT[0] * camera.position.x + MUG_AT[1] * camera.position.z) / MUG.r > MUG.r - 1);
-      const x = Math.sin(cop.a) * cop.r, z = Math.cos(cop.a) * cop.r;
+      const x = Math.sin(thug.a) * thug.r, z = Math.cos(thug.a) * thug.r;
       patrol(dt, clock, seats);
-      const nx = Math.sin(cop.a) * cop.r, nz = Math.cos(cop.a) * cop.r, speed = dt ? Math.hypot(nx - x, nz - z) / dt : 0;
-      const face = cop.look ? Math.atan2(nx - Math.sin(cop.look.a) * cop.look.r, nz - Math.cos(cop.look.a) * cop.look.r) : speed > .5 ? Math.atan2(x - nx, z - nz) : jobs.length ? cop.face : POST.a;
-      cop.face += wrap(face - cop.face) * (1 - Math.exp(-dt * 11));
-      cop.avatar.root.position.set(nx, STAND, nz);
-      cop.avatar.root.rotation.y = cop.face;
-      cop.avatar.walk(true, Math.min(1.6, speed / 3), 0);
-      cop.avatar.update(clock);
+      const nx = Math.sin(thug.a) * thug.r, nz = Math.cos(thug.a) * thug.r, speed = dt ? Math.hypot(nx - x, nz - z) / dt : 0;
+      const face = thug.look ? Math.atan2(nx - Math.sin(thug.look.a) * thug.look.r, nz - Math.cos(thug.look.a) * thug.look.r) : speed > .5 ? Math.atan2(x - nx, z - nz) : jobs.length ? thug.face : POST.a;
+      thug.face += wrap(face - thug.face) * (1 - Math.exp(-dt * 11));
+      thug.avatar.root.position.set(nx, STAND, nz);
+      thug.avatar.root.rotation.y = thug.face;
+      thug.avatar.walk(true, Math.min(1.6, speed / 3), 0);
+      thug.avatar.update(clock);
 
-      // đèn còi trên chuồng
+      // đèn nháy trên chuồng
       let busy = jobs.length > 0;
       for (const s of seats.values()) busy ||= s.jail;
-      sirens.forEach((l, i) => {
+      lamps.forEach((l, i) => {
         const on = busy && (calm || Math.floor(clock * 3) % 2 === i);
         l.mat.emissiveIntensity = on ? 2.4 : .25;
         l.halo.material.opacity = on ? .7 : 0;

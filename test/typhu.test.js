@@ -68,7 +68,7 @@ test('hai bến cùng chủ thì thu nhiều hơn', () => {
   assert.equal(rentOf(game.owner, game.level, 9), 120);
 });
 
-test('gieo đôi được gieo tiếp, đôi ba lần liền thì lên phường', () => {
+test('gieo đôi được gieo tiếp, đôi ba lần liền thì bị tóm', () => {
   const { game, dice } = table();
   game.pos.set('a', 4);
   dice(2, 2); game.roll('a'); // ô 8
@@ -95,10 +95,10 @@ test('đi qua cổng làng thì lãnh tiền, tiền phạt dồn sân đình ai
   assert.equal(game.pot, 0);
 });
 
-test('lên phường: gieo trượt hai lần, lần ba nộp phạt rồi đi', () => {
+test('bị tóm: gieo trượt hai lần, lần ba nộp phạt rồi đi', () => {
   const { game, dice } = table();
   game.pos.set('a', 19);
-  dice(1, 1); game.roll('a'); // ô 21: lên phường, đôi cũng không được gieo tiếp
+  dice(1, 1); game.roll('a'); // ô 21: bị tóm, đôi cũng không được gieo tiếp
   assert.equal(game.pos.get('a'), WARD);
   assert.equal(game.turn, 'b');
   for (let i = 0; i < 2; i++) {
@@ -127,7 +127,7 @@ test('đóng phạt trước rồi gieo, hoặc gieo đôi thì ra khỏi tốn 
   assert.equal(game.pos.get('b'), 9);
   assert.equal(game.cash.get('b'), START_CASH);
   if (game.step === 'buy') game.skip('b');
-  assert.equal(game.turn, 'a', 'vừa ra phường thì không gieo tiếp');
+  assert.equal(game.turn, 'a', 'vừa thoát ra thì không gieo tiếp');
 });
 
 test('thiếu tiền thì bán tầng rồi bán quán nửa giá; vẫn thiếu thì phá sản, trả hết cho chủ quán', () => {

@@ -148,6 +148,8 @@ const SOUNDS = {
   },
   /** Cứt trúng mặt. */
   poop: () => { voice('splat'); voice('fart'); },
+  /** Còi ô tô đồ chơi: tín tín. */
+  horn: () => [0, .17].forEach((at) => [523, 659].forEach((f) => slide([[0, f], [.11, f]], { at, gain: .09, type: 'square', cut: 2200 }))),
   /** Lò xo. */
   boing: () => slide([[0, 130], [.1, 420], [.25, 210], [.7, 260]], { gain: .22, type: 'triangle', wobble: [17, 70] }),
   /** Rớt từ trên cao xuống rồi bẹp. */
@@ -241,7 +243,7 @@ const SOUNDS = {
     tone(70, 1.25, .25, .3, 'sine');
   },
   spark: () => { for (let i = 0; i < 6; i++) noise(.025, some(3000, 7000), some(.4, .9), i * .05); slide([[0, 120], [.3, 70]], { gain: .08, wobble: [47, 30], cut: 2200 }); },
-  siren: () => { slide([[0, 620], [.28, 880], [.56, 620], [.84, 880], [1.1, 640]], { gain: .14, type: 'square', wobble: [6, 18], cut: 2400 }); },
+  netpo: () => { slide([[0, 70], [.18, 190], [.32, 80], [.5, 235], [.66, 90], [.92, 265], [1.3, 72]], { gain: .22, type: 'sawtooth', wobble: [31, 22], cut: 1500 }); noise(1.2, 260, .2); }, // du côn nẹt pô
   gate: () => { noise(.08, 900, 1.4); tone(180, 0, .12, .22, 'sine'); tone(140, .18, .2, .18, 'triangle'); noise(.12, 420, .8, .22); },
   paper: () => { for (let i = 0; i < 5; i++) noise(.05, some(2400, 3800), .6, i * .055); },
   /** Tiền rơi: két mở cái keng. */

@@ -7,6 +7,20 @@
 <meta name="description" content="Sân chơi 3D nhiều người trên trình duyệt: ném đồ, đi dạo, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách. Không cần đăng nhập.">
 <meta name="theme-color" content="#0b1f24">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Chiếu Nhà">
+<meta property="og:locale" content="vi_VN">
+<meta property="og:title" content="Chiếu Nhà: sân chơi 3D nhiều trò cùng bạn bè">
+<meta property="og:description" content="Rủ bạn vào chơi ngay trên trình duyệt: bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, ném đồ, đi dạo. Không cần đăng nhập.">
+<meta property="og:image" content="https://game.miso.com.vn/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Cả nhóm ngồi quanh bàn cờ tỉ phú ở Chiếu Nhà">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{ "@context": "https://schema.org", "@type": "VideoGame", "name": "Chiếu Nhà", "url": "https://game.miso.com.vn/", "image": "https://game.miso.com.vn/og.jpg", "description": "Sân chơi 3D nhiều người trên trình duyệt: bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, ném đồ, đi dạo.", "inLanguage": "vi", "gamePlatform": "Web browser", "playMode": "https://schema.org/MultiPlayer", "isAccessibleForFree": true }
+</script>
 <link rel="stylesheet" href="/vendor/fonts/phudu/700.css">
 <link rel="stylesheet" href="/vendor/fonts/be-vietnam-pro/500.css">
 <link rel="stylesheet" href="/vendor/fonts/be-vietnam-pro/700.css">
@@ -22,33 +36,35 @@
 <main id="lobby">
   <h1>Chiếu Nhà</h1>
   <p class="lead">Sân chơi của cả nhóm: ném đồ, đi dạo, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách. Không cần tài khoản, tiền chỉ ghi sổ.</p>
-  <form id="joinForm" autocomplete="off">
-    <label for="name">Tên của bạn</label>
-    <input id="name" maxlength="16" placeholder="Ví dụ: Anh Tèo">
-    <button type="submit" id="inviteBtn" class="primary" data-mode="code" hidden></button>
-    <fieldset class="seg" id="gamePick">
-      <legend>Chọn trò</legend>
-      <label><input type="radio" name="game" value="bacay" checked><span>3 cây</span></label>
-      <label><input type="radio" name="game" value="xidach"><span>Xì dách</span></label>
-      <label><input type="radio" name="game" value="tienlen"><span>Tiến lên</span></label>
-      <label><input type="radio" name="game" value="baucua"><span>Bầu cua</span></label>
-      <label><input type="radio" name="game" value="typhu"><span>Cờ tỉ phú</span></label>
-    </fieldset>
-    <label class="check"><input type="checkbox" id="openRoom" checked><span>Hiện bàn ở sảnh, ai cũng vào được</span></label>
-    <button type="submit" id="createBtn" class="primary" data-mode="create">Tạo bàn rủ bạn</button>
-    <button type="submit" id="quickBtn" data-mode="quick">Vào bàn bất kỳ</button>
-    <div class="codeRow">
-      <label for="code">Có mã bàn?</label>
-      <input id="code" maxlength="4" placeholder="ABCD" autocapitalize="characters" spellcheck="false">
-      <button type="submit" data-mode="code">Vào</button>
-    </div>
-    <p id="lobbyError" role="alert"></p>
-  </form>
-  <section id="rooms" aria-labelledby="roomsTitle">
-    <h2 id="roomsTitle">Bàn đang mở</h2>
-    <p id="roomsNote">Đang tìm bàn…</p>
-    <ul id="roomList"></ul>
-  </section>
+  <div class="doors">
+    <form id="joinForm" autocomplete="off">
+      <label for="name">Tên của bạn</label>
+      <input id="name" maxlength="16" placeholder="Ví dụ: Anh Tèo">
+      <button type="submit" id="inviteBtn" class="primary" data-mode="code" hidden></button>
+      <fieldset class="seg" id="gamePick">
+        <legend>Chọn trò</legend>
+        <label><input type="radio" name="game" value="bacay" checked><span>3 cây</span></label>
+        <label><input type="radio" name="game" value="xidach"><span>Xì dách</span></label>
+        <label><input type="radio" name="game" value="tienlen"><span>Tiến lên</span></label>
+        <label><input type="radio" name="game" value="baucua"><span>Bầu cua</span></label>
+        <label><input type="radio" name="game" value="typhu"><span>Cờ tỉ phú</span></label>
+      </fieldset>
+      <label class="check"><input type="checkbox" id="openRoom" checked><span>Hiện bàn ở sảnh, ai cũng vào được</span></label>
+      <button type="submit" id="createBtn" class="primary" data-mode="create">Tạo bàn rủ bạn</button>
+      <button type="submit" id="quickBtn" data-mode="quick">Vào bàn bất kỳ</button>
+      <div class="codeRow">
+        <label for="code">Có mã bàn?</label>
+        <input id="code" maxlength="4" placeholder="ABCD" autocapitalize="characters" spellcheck="false">
+        <button type="submit" data-mode="code">Vào</button>
+      </div>
+      <p id="lobbyError" role="alert"></p>
+    </form>
+    <section id="rooms" aria-labelledby="roomsTitle">
+      <h2 id="roomsTitle">Bàn đang mở</h2>
+      <p id="roomsNote">Đang tìm bàn…</p>
+      <ul id="roomList"></ul>
+    </section>
+  </div>
   <div class="links"><button class="link" data-open="rules">Xem luật chơi</button><button class="link" data-open="settings">Cài đặt</button></div>
 </main>
 
@@ -175,7 +191,7 @@
   <h3>Cờ tỉ phú</h3>
   <ul>
     <li>2 đến 6 người, mỗi người có <b>1.500 xu</b>. Xu chỉ dùng trong ván, không ghi vào sổ.</li>
-    <li>Tới lượt thì gieo hai xúc xắc. Đứng vào quán chưa có chủ thì được mua; đứng vào quán của người khác thì trả tiền ghé. Đi qua cổng làng lãnh 200 xu. Gieo đôi được gieo tiếp, ba lần đôi liền thì lên phường.</li>
+    <li>Tới lượt thì gieo hai xúc xắc. Đứng vào quán chưa có chủ thì được mua; đứng vào quán của người khác thì trả tiền ghé. Đi qua cổng làng lãnh 200 xu. Gieo đôi được gieo tiếp, ba lần đôi liền thì bị du côn tóm.</li>
     <li>Gom đủ <b>hai quán cùng màu</b> thì tiền ghé gấp đôi và được cơi tầng, tối đa 3 tầng, mỗi lượt một tầng. Chủ cả hai bến thu 120 xu thay vì 40.</li>
     <li>Thiếu tiền thì tự bán tầng rồi bán quán nửa giá, vẫn thiếu thì phá sản. Hết giờ thì máy gieo hộ, nhưng không mua hộ.</li>
     <li>Sau <b>12 vòng</b>, hoặc khi chỉ còn một người, ai gia tài lớn nhất thắng và ăn mức cược của từng người còn lại.</li>
@@ -183,8 +199,8 @@
   <h3>Cách chơi</h3>
   <p>Tiến lên: chạm lá bài để chọn rồi bấm Đánh, hoặc bấm Gợi ý. 3 cây và xì dách: kéo lá bài từ mép để nặn từ từ, hoặc chạm một cái để lật ngay. Bầu cua: chọn tờ tiền rồi chạm vào từng cửa, chạm nhiều lần thì cộng thêm. Lỡ đặt nhầm thì bấm Đổi cược trước khi chia bài. Hết giờ mà chưa đặt cược thì nghỉ ván đó.</p>
   <p>Tạo bàn thì bàn hiện ở sảnh cho mọi người thấy và vào chơi. Chỉ muốn chơi với bạn bè thì bỏ chọn “Hiện bàn ở sảnh” trước khi tạo rồi gửi link mời.</p>
-  <p>Đi dạo: ai không vào ván thì bấm Đi dạo để rời ghế đi tự do quanh phòng, cả bàn đều thấy. Điện thoại: gạt cần để đi, có nút Ném, Đá, Chích, Lên bàn, Nhảy, Soi. Máy tính: W A S D để đi, Space để nhảy, E để ném, F để đá, R để chích điện, T để nhảy lên bàn hoặc nhảy xuống, Q để soi, phím 1 tới 9 hoặc lăn chuột để đổi món. Vòng sáng dưới chân là người đang được nhắm; chạm thẳng vào ai thì ném người đó, không cần dừng lại. Vòng chuyển đỏ là đủ gần để đá văng; nút Chích sáng xanh là đủ gần để chích điện, chích xong phải chờ súng sạc lại. Vuốt màn hình để xoay góc nhìn. Hàng mặt mèo để thay mặt nhân vật, bấm lại thì về mặt thật; ô Đội nón kế bên để đội hoặc cởi nón. Ai đang chơi thì chỉ thấy người đứng trên bàn là cái bóng mờ, không che bài. Bài úp vẫn là bí mật. Ván mới bắt đầu vẫn đi tiếp được; muốn chơi thì bấm Về ghế, ván sau sẽ có bạn.</p>
-  <p>Chọc nhau: chạm vào một người để ném đồ: dép, cà chua, dưa hấu, sầu riêng, mắm tôm, gà cao su, cầu lông, lon bò cụng, hoa, tim… có 20 món. Chủ bàn chọn mức đùa Hiền, Vừa hay Mặn trong Menu, càng mặn càng nhiều món và câu ghẹo. Người lời nhất đội vương miện, người lỗ nhất có mây mưa trên đầu. Ném hay chích điện trúng người dồn dập thì cảnh sát nhắc; quá tay thì bị chích điện rồi dẫn về chuồng, nghỉ một ván, tên và mặt lên bảng truy nã cạnh chuồng. Ngồi chuồng vẫn đi lại và nhảy được. Đang lời từ 500k trong sổ thì đút lót công an 500k để được thả ngay. Đang đi dạo mà đứng vào góc hút thuốc thì tự châm một điếu.</p>
+  <p>Đi dạo: ai không vào ván thì bấm Đi dạo để rời ghế đi tự do quanh phòng, cả bàn đều thấy. Điện thoại: gạt cần để đi, có nút Ném, Đá, Chích, Lên bàn, Lên xe, Nhảy, Soi. Máy tính: W A S D để đi, Space để nhảy, E để ném, F để đá, R để chích điện, T để nhảy lên bàn hoặc nhảy xuống, X để lên ô tô đồ chơi chạy quanh phòng (bấm lần nữa thì xuống; xe không lên bàn được), Q để soi, phím 1 tới 9 hoặc lăn chuột để đổi món. Vòng sáng dưới chân là người đang được nhắm; chạm thẳng vào ai thì ném người đó, không cần dừng lại. Vòng chuyển đỏ là đủ gần để đá văng; nút Chích sáng xanh là đủ gần để chích điện, chích xong phải chờ súng sạc lại. Vuốt màn hình để xoay góc nhìn. Hàng mặt mèo để thay mặt nhân vật, bấm lại thì về mặt thật; ô Đội nón kế bên để đội hoặc cởi nón. Ai đang chơi thì chỉ thấy người đứng trên bàn là cái bóng mờ, không che bài. Bài úp vẫn là bí mật. Ván mới bắt đầu vẫn đi tiếp được; muốn chơi thì bấm Về ghế, ván sau sẽ có bạn.</p>
+  <p>Chọc nhau: chạm vào một người để ném đồ: dép, cà chua, dưa hấu, sầu riêng, mắm tôm, gà cao su, cầu lông, lon bò cụng, hoa, tim… có 20 món. Chủ bàn chọn mức đùa Hiền, Vừa hay Mặn trong Menu, càng mặn càng nhiều món và câu ghẹo. Người lời nhất đội vương miện, người lỗ nhất có mây mưa trên đầu. Ném hay chích điện trúng người dồn dập thì du côn nhắc; quá tay thì bị chích điện rồi dẫn về chuồng, nghỉ một ván, tên và mặt vô sổ đen dựng cạnh chuồng. Ngồi chuồng vẫn đi lại và nhảy được. Đang lời từ 500k trong sổ thì nộp 500k chuộc thân để được thả ngay. Đang đi dạo mà đứng vào góc hút thuốc thì tự châm một điếu.</p>
   <p>Ném hội đồng: ba người cùng ném một người trong vài giây thì món đồ khổng lồ rơi từ trên trời xuống. Ai thua đậm nhất ván bị bôi lọ nồi, đội nón rách hoặc mọc mũi heo tới hết ván sau, không mất thêm tiền. Bấm Nói chuyện để nhân vật nhảy múa, khóc lóc, lạy, vỗ bàn hay lêu lêu.</p>
   <form method="dialog"><button class="primary">Đã hiểu</button></form>
 </dialog>

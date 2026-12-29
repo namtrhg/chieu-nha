@@ -2,7 +2,7 @@ import * as view from './scene.js';
 import * as sound from './sound.js';
 import { maskIcon } from './textures.js';
 import { around, beside, fit, pickSpot, rect } from './spot.js';
-import { BRIBE, COP, EMOTES, MASKS, PANDA, PUNISH, SPICE, THROWS, chatSound, handSound, moveSounds, quickAt, quip, resultSound, throwsAt, titles } from '/shared/fun.js';
+import { BRIBE, THUG, EMOTES, MASKS, PANDA, PUNISH, SPICE, THROWS, chatSound, handSound, moveSounds, quickAt, quip, resultSound, throwsAt, titles } from '/shared/fun.js';
 import { GAMES, NOTES, STAKES, MAX_BET, MAX_CARDS, MAX_DOORS, MAX_PLAYERS, PLAYER_MIN, DEALER_MIN, canCheck, isFull, rankOf, suitOf } from '/shared/rules.js';
 import { FACES, total as sumBets, validBets } from '/shared/baucua.js';
 import { faceUrl } from './baucua.js';
@@ -356,7 +356,7 @@ function statusText() {
   const s = state, m = me(), boss = s.bankerId === s.me, banker = nameOf(s.bankerId);
   const aimed = s.phase === 'waiting' && view.roaming() && !m.jail && s.players.find((p) => p.id === view.aiming());
   if (m.jail) return matchMedia('(hover: hover) and (pointer: fine)').matches ? 'Bạn đang ngồi chuồng: W A S D đi lại, Space nhảy' : 'Bạn đang ngồi chuồng';
-  if (m.wanted) return 'Cảnh sát đang canh bạn, hết ván sẽ bị bắt';
+  if (m.wanted) return 'Du côn đang canh bạn, hết ván sẽ bị tóm';
   if (aimed) return `Đang nhắm ${aimed.name}${view.canKick() ? ', đá hay chích được rồi!' : view.canZap() ? ', chích được rồi!' : ', lại gần để đá, chích'}`;
   if (s.phase === 'waiting' && view.roaming()) return matchMedia('(hover: hover) and (pointer: fine)').matches ? 'W A S D để đi, T lên bàn, bấm một người để ném, lại gần để đá, chích' : 'Chạm một người để ném, lại gần để đá, chích';
   if (s.phase === 'waiting' && s.players.some((p) => p.jail) && seated() < 2) return 'Chờ người trong chuồng được thả';
@@ -372,7 +372,7 @@ function statusText() {
     if (out.includes(s.me)) return `Bạn phá sản rồi, ngồi xem. Đến lượt ${nameOf(turn)}`;
     if (s.phase === 'buy') return mine ? `Mua ${spot} không?` : `${nameOf(turn)} đang tính mua ${spot}`;
     if (!mine) return `Đến lượt ${nameOf(turn)}`;
-    return jail.includes(s.me) ? 'Trên phường: gieo đôi mới được ra' : 'Đến lượt bạn, gieo đi';
+    return jail.includes(s.me) ? 'Bị du côn giữ: gieo đôi mới được ra' : 'Đến lượt bạn, gieo đi';
   }
   if (s.phase === 'turn') {
     if (s.tl.turn === s.me) return 'Đến lượt bạn';
@@ -655,7 +655,7 @@ function personCard(p) {
   if (p.left) facts.push(['Đã rời bàn']);
   else if (!p.online) facts.push(['Mất kết nối']);
   if (p.jail) facts.push(['Ngồi chuồng']);
-  else if (p.wanted) facts.push(['Cảnh sát đang canh']);
+  else if (p.wanted) facts.push(['Du côn đang canh']);
   else if (p.smoke) facts.push(['Đang hút thuốc']);
   else if (p.walk != null) facts.push(['Đang đi dạo']);
   else if (s.phase !== 'waiting') {
@@ -680,8 +680,8 @@ function roamItems(items, btn) {
 let bribeSure = 0, bribeAsked = 0;
 function bribeItems(items, btn) {
   const rich = me().net >= BRIBE, sure = performance.now() < bribeSure;
-  if (!rich) items.push({ hint: `Đang lời từ ${short(BRIBE)} mới đút lót được` });
-  btn(sure ? `Bấm lần nữa để mất ${short(BRIBE)}` : `Đút lót công an ${short(BRIBE)}`, () => {
+  if (!rich) items.push({ hint: `Đang lời từ ${short(BRIBE)} mới chuộc thân được` });
+  btn(sure ? `Bấm lần nữa để mất ${short(BRIBE)}` : `Chuộc thân ${short(BRIBE)}`, () => {
     const now = performance.now();
     if (now >= bribeSure) {
       bribeSure = now + 4000; bribeAsked = now;
@@ -716,7 +716,7 @@ function steerPad(caged) {
   pad.onpointermove = move;
   pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = stop;
   pad.oncontextmenu = acts.oncontextmenu = (e) => e.preventDefault(); // giữ lâu trên điện thoại
-  for (const [cls, text, key, fn] of [['throw primary', 'Ném', 'E', () => throwHeld()], ['kick', 'Đá', 'F', kick], ['zap', 'Chích', 'R', zap], ['mount', 'Lên bàn', 'T', view.mount], ['jump', 'Nhảy', '', hopUp], ['look', 'Soi', 'Q', look]].filter(([cls]) => !caged || cls === 'jump')) {
+  for (const [cls, text, key, fn] of [['throw primary', 'Ném', 'E', () => throwHeld()], ['kick', 'Đá', 'F', kick], ['zap', 'Chích', 'R', zap], ['mount', 'Lên bàn', 'T', view.mount], ['car', carText(), 'X', ride], ['jump', 'Nhảy', '', hopUp], ['look', 'Soi', 'Q', look]].filter(([cls]) => !caged || cls === 'jump')) {
     const b = el('button', cls, text);
     b.type = 'button';
     if (key) b.append(el('kbd', '', key));
@@ -728,6 +728,13 @@ function steerPad(caged) {
   return [pad, acts];
 }
 function hopUp() { if (view.roaming() && view.jump()) send({ t: 'jump' }); }
+const carText = () => (view.driving() ? 'Xuống xe' : 'Lên xe');
+/** Leo lên ô tô đồ chơi hay bước xuống; máy chủ gật thì cả bàn mới thấy. */
+function ride() {
+  if (!view.roaming() || me().jail) return;
+  if (view.onTop()) return toast('Xuống bàn rồi mới lên xe được');
+  send({ t: 'car', on: !view.driving() });
+}
 // theo vị trí phím (e.code) để bộ gõ tiếng Việt hay Caps Lock không làm lệch
 const SIDE = { KeyA: -1, ArrowLeft: -1, KeyD: 1, ArrowRight: 1 }, AHEAD = { KeyW: 1, ArrowUp: 1, KeyS: -1, ArrowDown: -1 };
 const held = new Set();
@@ -749,6 +756,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'KeyF') kick();
   else if (e.code === 'KeyR') zap();
   else if (e.code === 'KeyT') { if (!e.repeat) view.mount(); }
+  else if (e.code === 'KeyX') { if (!e.repeat) ride(); }
   else if (e.code === 'KeyQ') { if (!e.repeat) look(); }
   else if (/^Digit[1-9]$/.test(e.code)) hold(throwsAt(state.spice)[e.code[5] - 1]);
   else if (e.key === 'Escape' && !tossAt) { if (view.inspecting()) view.inspect(null); else toggleRoam(); }
@@ -873,6 +881,8 @@ function renderHud() {
 
   // chỉ dựng lại khi thật sự đổi, để ngón tay đang chạm không bị mất nút
   const key = roam ? `roam${JSON.stringify(items)}` : `${s.round}${s.phase}${JSON.stringify(items)}${s.game}${[...selected]}|${s.tl?.trick?.cards}`;
+  const wheel = $('actions').querySelector('.acts .car'); // đổi chữ tại chỗ: dựng lại cả cụm thì tuột cần gạt
+  if (wheel) wheel.firstChild.data = carText();
   if (key === actionKey) { if (roam && maskKey() !== maskPainted) paintMasks(); return; }
   actionKey = key;
   const scrolled = $('actions').querySelector('.picks.wrap')?.scrollLeft || 0;
@@ -944,11 +954,11 @@ function tale(n) {
     case 'salary': return `${who} qua cổng làng, lãnh 200 xu`;
     case 'sell': return `${who} bán bớt ${spot} trả nợ`;
     case 'bust': return `${who} phá sản`;
-    case 'ward': return `${who} bị mời lên phường`;
-    case 'triple': return `${who} gieo đôi ba lần liền, lên phường`;
-    case 'stay': return `${who} gieo trượt, ở lại phường`;
-    case 'freed': return `${who} được ra phường`;
-    case 'bail': return `${who} đóng phạt, ra phường`;
+    case 'ward': return `${who} bị du côn tóm`;
+    case 'triple': return `${who} gieo đôi ba lần liền, bị du côn tóm`;
+    case 'stay': return `${who} gieo trượt, còn kẹt ở ổ du côn`;
+    case 'freed': return `${who} thoát khỏi ổ du côn`;
+    case 'bail': return `${who} nộp tiền chuộc, thoát thân`;
     default: return '';
   }
 }
@@ -960,7 +970,7 @@ function tyPhuItems(items, btn, locked) {
       foot: `Vòng ${cty.round}/${ROUNDS}${cty.pot ? `, sân đình đang có ${xu(cty.pot)}` : ''}`,
       purse: cty.order.map((id, i) => ({
         name: id === s.me ? 'Bạn' : nameOf(id), color: SEAT_COLORS[i % SEAT_COLORS.length], turn: cty.turn === id,
-        sum: cty.out.includes(id) ? 'phá sản' : `${xu(cty.cash[id])}${cty.jail.includes(id) ? ', phường' : ''}`,
+        sum: cty.out.includes(id) ? 'phá sản' : `${xu(cty.cash[id])}${cty.jail.includes(id) ? ', bị giữ' : ''}`,
       })),
     };
   }
@@ -982,7 +992,7 @@ function tyPhuItems(items, btn, locked) {
   btn('Xem đất', openMap);
   items.at(-1).off = false;
   if (mine && s.phase === 'roll') {
-    if (cty.jail.includes(s.me)) btn(`Đóng phạt ${BAIL}`, () => act({ t: 'co', a: 'bail' }), { off: !!moving || cash < BAIL });
+    if (cty.jail.includes(s.me)) btn(`Nộp chuộc ${BAIL}`, () => act({ t: 'co', a: 'bail' }), { off: !!moving || cash < BAIL });
     btn('Gieo xúc xắc', () => act({ t: 'co', a: 'roll' }), { primary: true, off: !!moving });
   }
 }
@@ -1030,7 +1040,7 @@ function renderMap() {
     else say(`Giá ${xu(c.price)}. Ghé một bến trả 40 xu, chủ đủ hai bến thì 120 xu`);
     say(owner == null ? 'Chưa ai mua' : `Của ${owner === state.me ? 'bạn' : nameOf(owner)}${cty.level[picked] ? `, ${cty.level[picked]} tầng` : ''}. Người ghé trả ${xu(rentOf(cty.owner, cty.level, picked))}`);
   } else {
-    say({ start: 'Đi qua thì lãnh 200 xu', ward: 'Ghé chơi thì không sao. Bị mời lên thì gieo đôi, đóng phạt hoặc chờ ba lượt', yard: 'Ai ghé thì hốt hết tiền phạt đang dồn ở đây', gotoward: 'Đứng vào đây là lên phường', card: 'Rút một lá, hên xui', fee: `Nộp ${c.amount} xu vào sân đình` }[c.type]);
+    say({ start: 'Đi qua thì lãnh 200 xu', ward: 'Ghé chơi thì không sao. Bị tóm vô thì gieo đôi, nộp chuộc hoặc chờ ba lượt', yard: 'Ai ghé thì hốt hết tiền phạt đang dồn ở đây', gotoward: 'Đứng vào đây là bị du côn tóm', card: 'Rút một lá, hên xui', fee: `Nộp ${c.amount} xu vào sân đình` }[c.type]);
   }
   $('board').replaceChildren(...cells, deed);
 }
@@ -1045,7 +1055,7 @@ function renderBook() {
   const cells = (tag, list) => { const tr = el('tr'); list.forEach(([t, c]) => tr.append(el(tag, c, t))); return tr; };
   const table = el('table', 'score');
   table.append(cells('th', [['Người chơi'], ['Thắng'], ['Thua'], ['Lời / lỗ']]));
-  for (const r of rows) table.append(cells('td', [[r.id === state.me ? `${r.name} (bạn)` : r.name], [r.id === COP ? '' : r.wins], [r.id === COP ? '' : r.losses], [r.net ? signedFull(r.net) : '0đ', tone(r.net)]]));
+  for (const r of rows) table.append(cells('td', [[r.id === state.me ? `${r.name} (bạn)` : r.name], [r.id === THUG ? '' : r.wins], [r.id === THUG ? '' : r.losses], [r.net ? signedFull(r.net) : '0đ', tone(r.net)]]));
   const names = Object.fromEntries(book.rows.map((r) => [r.id, r.name]));
   const list = el('ul', 'rounds');
   for (const h of [...book.history].reverse()) {
@@ -1055,7 +1065,7 @@ function renderBook() {
       one.append(el('b', tone(d), d ? signedShort(d) : 'hoà'));
       line.append(one);
     }
-    const what = h.bribe ? 'Đút lót công an' : `Ván ${h.n}, ${GAMES[h.game].name}, ${h.banker ? `${names[h.banker] ?? ''} ${h.game === 'bacay' ? 'cầm chương' : 'làm cái'}` : `mức ${short(h.stake)}`}`;
+    const what = h.bribe ? 'Chuộc thân khỏi du côn' : `Ván ${h.n}, ${GAMES[h.game].name}, ${h.banker ? `${names[h.banker] ?? ''} ${h.game === 'bacay' ? 'cầm chương' : 'làm cái'}` : `mức ${short(h.stake)}`}`;
     li.append(el('small', '', what), line);
     list.append(li);
   }
@@ -1160,7 +1170,7 @@ function renderTags() {
     const told = crowd && (p.hands.some((h) => h.label) || (state.phase === 'play' && p.hands.some((h) => h.done)));
     if (p.bet && !told && !tl && ['betting', 'peek', 'play', 'dealer', 'shake'].includes(state.phase) && p.hands.every((h) => !h.checked)) t.box.append(el('div', '', !role() ? 'Vào ván' : `Cược ${betText(p)}`));
     if (p.jail) t.box.append(el('div', '', 'Ngồi chuồng'));
-    else if (p.wanted) t.box.append(el('div', '', 'Cảnh sát đang canh'));
+    else if (p.wanted) t.box.append(el('div', '', 'Du côn đang canh'));
     else if (p.smoke) t.box.append(el('div', '', 'Đang hút thuốc'));
     else if (!p.inRound && state.phase !== 'waiting' && !p.left) t.box.append(el('div', '', p.walk == null ? 'Nghỉ ván' : 'Đang đi dạo'));
     if (state.phase === 'play' && p.inRound && !boss && (!crowd || told) && p.hands.some((h) => !h.checked)) {
@@ -1168,7 +1178,7 @@ function renderTags() {
       t.box.append(el('div', '', many ? (done === p.hands.length ? 'Xong' : `Xong ${done}/${p.hands.length} cửa`) : done ? `Xong, ${total} lá` : `${total} lá`));
     }
     if (rolling(state) && p.inRound) {
-      const k = cty.order.indexOf(p.id), line = el('div', '', cty.out.includes(p.id) ? 'Phá sản' : `${xu(cty.cash[p.id])}${cty.jail.includes(p.id) ? ', phường' : ''}`), dot = el('i', 'dot');
+      const k = cty.order.indexOf(p.id), line = el('div', '', cty.out.includes(p.id) ? 'Phá sản' : `${xu(cty.cash[p.id])}${cty.jail.includes(p.id) ? ', bị giữ' : ''}`), dot = el('i', 'dot');
       dot.style.background = SEAT_COLORS[k % SEAT_COLORS.length];
       line.prepend(dot);
       t.box.append(line);

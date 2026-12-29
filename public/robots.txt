@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /rooms
+Disallow: /healthz
+
+Sitemap: https://game.miso.com.vn/sitemap.xml

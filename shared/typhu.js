@@ -26,24 +26,24 @@ export const CELLS = [
   corner('start', 'Cổng làng', 'Cổng làng'),
   street('Trà đá đầu ngõ', 'Trà đá', 0, 60), card('tin'), street('Xe nước mía', 'Nước mía', 0, 70),
   fee('Tiền điện', 'Tiền điện', 100), street('Xôi bà Tư', 'Xôi', 1, 100), street('Bánh mì cô Ba', 'Bánh mì', 1, 110),
-  corner('ward', 'Phường', 'Phường'),
+  corner('ward', 'Du côn', 'Du côn'),
   street('Quán ốc cầu dừa', 'Quán ốc', 2, 140), ferry('Bến đò'), street('Bia hơi gốc bàng', 'Bia hơi', 2, 150),
   card('hui'), street('Hớt tóc chú Sáu', 'Hớt tóc', 3, 180), street('Tiệm uốn dì Út', 'Uốn tóc', 3, 190),
   corner('yard', 'Sân đình', 'Sân đình'),
   street('Karaoke Tiếng Dế', 'Karaoke', 4, 220), card('tin'), street('Bida Cây Me', 'Bida', 4, 230),
   street('Sạp cá chợ chiều', 'Sạp cá', 5, 260), street('Tạp hoá thím Năm', 'Tạp hoá', 5, 270), fee('Đi đám cưới', 'Đám cưới', 80),
-  corner('gotoward', 'Lên phường', 'Lên phường'),
+  corner('gotoward', 'Bị tóm', 'Bị tóm'),
   street('Cầm đồ Anh Em', 'Cầm đồ', 6, 300), ferry('Bến xe'), street('Tiệm vàng Kim Cóc', 'Tiệm vàng', 6, 320),
   card('hui'), street('Nhà lầu ông Hội đồng', 'Nhà lầu', 7, 350), street('Khu du lịch Ao Sen', 'Ao Sen', 7, 400),
 ];
 export const WARD = 7;
 
-/** go: tới ô; step: tiến/lùi; ferry: bến kế tiếp; ward: lên phường; gain: nhận (âm là nộp vào sân đình);
+/** go: tới ô; step: tiến/lùi; ferry: bến kế tiếp; ward: bị du côn tóm; gain: nhận (âm là nộp vào sân đình);
  *  each: mỗi người đưa bạn (âm là bạn đưa mỗi người); perLevel: nộp theo số tầng đã cơi. */
 export const CARDS = {
   tin: [
     { text: 'Chó rượt, bạn chạy một mạch về cổng làng', go: 0 },
-    { text: 'Hát karaoke lúc nửa đêm, hàng xóm méc: lên phường', ward: true },
+    { text: 'Hát karaoke lúc nửa đêm, du côn xóm bên qua tóm', ward: true },
     { text: 'Đi lộn ngõ, lùi 3 bước', step: -3 },
     { text: 'Được cho quá giang, tiến 3 bước', step: 3 },
     { text: 'Nghe đồn đò đang khuyến mãi, chạy ra bến kế tiếp', ferry: true },
@@ -135,7 +135,7 @@ export class TyPhu {
         return true;
       }
       this.jail.delete(id);
-      this.doubles = 0; // vừa ra phường thì đôi cũng không được gieo tiếp
+      this.doubles = 0; // vừa thoát ra thì đôi cũng không được gieo tiếp
       this.news.push({ id, kind: 'freed' });
       if (!same) this.pay(id, BAIL);
       if (this.alive(id)) this.advance(id, sum, false);
@@ -179,7 +179,7 @@ export class TyPhu {
     return true;
   }
 
-  /** Đóng phạt để ra phường trước khi gieo. */
+  /** Nộp tiền chuộc để thoát ra trước khi gieo. */
   bail(id) {
     if (this.over || id !== this.turn || this.step !== 'roll' || !this.jail.has(id) || this.cash.get(id) < BAIL) return false;
     this.cash.set(id, this.cash.get(id) - BAIL);

@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createGame } from '../server.js';
 import { Room, DEFAULT_TIMES } from '../room.js';
-import { BRIBE, COP, HEAT, PANDA, TABLE_FAR, WALK_FAR, WALK_NEAR, facesAt, kindly, pandaResult, throwsAt, penClamp, penPoint, toPen } from '../shared/fun.js';
+import { BRIBE, THUG, HEAT, PANDA, TABLE_FAR, WALK_FAR, WALK_NEAR, facesAt, kindly, pandaResult, throwsAt, penClamp, penPoint, toPen } from '../shared/fun.js';
 import { isFull } from '../shared/rules.js';
 import { payout } from '../shared/baucua.js';
 import { TienLen, tlSort } from '../shared/tienlen.js';
@@ -1232,7 +1232,7 @@ test('đang đặt cược mà chưa đặt thì bị bắt ngay, ván này ngh�
   assert.ok(y.wanted && y.inRound && !y.jail);
 });
 
-test('đút lót công an: phải đang lời đủ; được thả thì mất 500k, sổ vẫn cân', async (t) => {
+test('chuộc thân khỏi du côn: phải đang lời đủ; được thả thì mất 500k, sổ vẫn cân', async (t) => {
   const { g, url } = await setup(t);
   const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
   await a.until((c) => c.code);
@@ -1250,18 +1250,18 @@ test('đút lót công an: phải đang lời đủ; được thả thì mất 5
   assert.equal(room.book.get(x.id).net, BRIBE - 1000);
   room.book.set(x.id, row(BRIBE));
   a.send({ t: 'bribe' });
-  await a.until((c) => c.book?.rows.some((r) => r.id === COP) && !isIn(c, x.id).jail);
+  await a.until((c) => c.book?.rows.some((r) => r.id === THUG) && !isIn(c, x.id).jail);
   assert.equal(room.book.get(x.id).net, 0);
-  assert.equal(room.book.get(COP).net, BRIBE);
-  assert.deepEqual(a.book.history.at(-1).deltas, { [x.id]: -BRIBE, [COP]: BRIBE });
+  assert.equal(room.book.get(THUG).net, BRIBE);
+  assert.deepEqual(a.book.history.at(-1).deltas, { [x.id]: -BRIBE, [THUG]: BRIBE });
   room.bribe(x); // thả rồi thì không trừ thêm
-  assert.equal(room.book.get(COP).net, BRIBE);
+  assert.equal(room.book.get(THUG).net, BRIBE);
   x.wanted = true; // đang bị canh cũng đút được
   room.book.set(x.id, row(BRIBE * 2));
   room.bribe(x);
   assert.equal(x.wanted, false);
   assert.equal(room.book.get(x.id).net, BRIBE);
-  assert.equal(room.book.get(COP).net, BRIBE * 2);
+  assert.equal(room.book.get(THUG).net, BRIBE * 2);
 });
 
 test('trong chuồng đi lại được nhưng không lọt ra ngoài song; ra ngoài chuồng thì thôi', async (t) => {
@@ -1302,7 +1302,35 @@ test('góc hút thuốc: chỉ khi đang đi dạo, về ghế là dập', async
   await b.until((c) => !isIn(c, A).smoke);
 });
 
-test('chích điện trúng người cũng tính như ném: nhiều quá thì bị bắt và lên bảng truy nã', async (t) => {
+test('ô tô đồ chơi: chỉ lên được khi đang đi dạo dưới sàn; lên bàn hay về ghế là bỏ xe', async (t) => {
+  const { g, url } = await setup(t);
+  const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
+  await a.until((c) => c.code);
+  const b = await client(url, { t: 'join', mode: 'code', code: a.code, name: 'Bình' });
+  await b.until((c) => c.state?.players.length === 2);
+  const A = a.state.me, x = g.rooms.get(a.code).players[0];
+  const rest = () => new Promise((r) => setTimeout(r, times.jump + 30)); // chờ qua nhịp chống bấm liên tục
+  a.send({ t: 'car', on: true }); // còn ngồi ghế
+  a.send({ t: 'car', on: 'yes' });
+  a.send({ t: 'walk', at: .4, r: 9 });
+  await b.until((c) => c.log.some((m) => m.t === 'walk'));
+  assert.equal(isIn(b, A).car, false);
+  a.send({ t: 'car', on: true });
+  await b.until((c) => isIn(c, A).car);
+  a.send({ t: 'walk', at: .4, r: 1, top: true });
+  await b.until((c) => !isIn(c, A).car);
+  await rest();
+  a.send({ t: 'car', on: true }); // đang đứng trên bàn
+  a.send({ t: 'walk', at: .5, r: 9 });
+  await b.until((c) => c.log.filter((m) => m.t === 'walk').length === 3);
+  assert.equal(x.car, false);
+  a.send({ t: 'car', on: true });
+  await b.until((c) => isIn(c, A).car);
+  a.send({ t: 'walk', at: null });
+  await b.until((c) => !isIn(c, A).car);
+});
+
+test('chích điện trúng người cũng tính như ném: nhiều quá thì bị bắt và vô sổ đen', async (t) => {
   const { g, url } = await setup(t);
   const a = await client(url, { t: 'join', mode: 'create', name: 'An' });
   await a.until((c) => c.code);
@@ -1411,4 +1439,20 @@ test('cờ tỉ phú: qua mạng, bàn 6 chỗ, gieo xong máy khách thấy qu�
   await a.until((c) => c.state.cty.moves === 1);
   assert.ok(a.state.cty.path.via.length > 0);
   assert.equal(a.state.cty.dice.length, 2);
+});
+
+test('SEO: phục vụ robots, sitemap, ảnh xem trước; link mời không bị canonical về trang chủ', async (t) => {
+  const { port } = await setup(t);
+  const get = (p) => fetch(`http://localhost:${port}${p}`);
+  for (const [p, type] of [['/robots.txt', /^text\/plain/], ['/sitemap.xml', /^application\/xml/], ['/og.jpg', /^image\/jpeg/], ['/apple-touch-icon.png', /^image\/png/]]) {
+    const res = await get(p);
+    assert.equal(res.status, 200, p);
+    assert.match(res.headers.get('content-type'), type, p);
+  }
+  assert.match((await get('/')).headers.get('link'), /rel="canonical"/);
+  assert.equal((await get('/?ban=ABCD')).headers.get('link'), null);
+  const html = await (await get('/?ban=ABCD')).text();
+  assert.ok(!/rel="canonical"|og:url/.test(html), 'thẻ trong HTML sẽ kéo link mời về trang chủ');
+  for (const tag of ['og:title', 'og:description', 'og:image', 'twitter:card']) assert.ok(html.includes(tag), tag);
+  assert.equal(JSON.parse(html.split('application/ld+json">')[1].split('</script>')[0]).name, 'Chiếu Nhà');
 });

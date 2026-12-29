@@ -27,8 +27,11 @@ const LOOKS = [
   { shirt: 0xd9708f, skin: 0xd79c6c, hat: 'bun' },
 ];
 
-/** Cảnh sát canh chuồng; không nằm trong LOOKS nên không ai trùng mặt. */
-const COP = { shirt: 0x2c4f8f, skin: 0xe0a878, hat: 'canhsat' };
+/** Du côn canh chuồng; không nằm trong LOOKS nên không ai trùng mặt. */
+const THUG = { shirt: 0x26232b, skin: 0xd9a06a, hat: 'ducon' };
+
+/** Màu sơn ô tô đồ chơi, mỗi mặt nhân vật một màu. */
+const CAR_PAINT = [0xd83a34, 0x2b78d4, 0x2fa45c, 0xf07c22, 0x8a52c7, 0x12a3a8, 0xe0488b, 0xb9c22d, 0x4757c9, 0xd9a114, 0x3b3f4a, 0x9a3b2a];
 
 /** Vung tay bao lâu thì món rời tay (giây). */
 export const RELEASE = .3;
@@ -50,7 +53,7 @@ function through(t, marks) {
 
 /** Nhân vật chibi, mặt nhìn về phía -z cục bộ (tâm bàn). */
 export function makeAvatar(look) {
-  const L = look === 'cop' ? COP : LOOKS[look % LOOKS.length];
+  const L = look === 'thug' ? THUG : LOOKS[look % LOOKS.length];
   const root = new THREE.Group(), whole = new THREE.Group(); // whole: cả người, lộn một vòng khi bị đá
   const body = new THREE.Group();
   const head = new THREE.Group();
@@ -105,7 +108,7 @@ export function makeAvatar(look) {
   const own = new THREE.Group(), bare = new THREE.Group(); // own: nón của mình, cất đi khi phải đội nón rách; bare: tóc chỉ hiện lúc để đầu trần
   head.add(own, bare);
   (L.hat === 'coi' ? bare : head).add(cap());
-  if (!['khan', 'coi', 'canhsat'].includes(L.hat)) { // ai không có khăn hay mũ riêng thì đội nón lá
+  if (!['khan', 'coi', 'ducon'].includes(L.hat)) { // ai không có khăn hay mũ riêng thì đội nón lá
     const brim = mesh(new THREE.ConeGeometry(.82, .52, 40, 1, true), straw, 0, .48, 0);
     straw.side = THREE.DoubleSide;
     own.add(brim);
@@ -124,18 +127,26 @@ export function makeAvatar(look) {
     const helmet = mesh(new THREE.SphereGeometry(.53, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x4b6238), 0, .08, 0);
     const brim = mesh(new THREE.CylinderGeometry(.68, .7, .05, 40), mat(0x4b6238), 0, .1, 0);
     own.add(helmet, brim);
-  } else if (L.hat === 'canhsat') {
-    const navy = mat(0x1d3566), top = mesh(new THREE.CylinderGeometry(.66, .5, .2, 36), navy, 0, .5, .04), gilt = mat(0xf0b83c, { metalness: .8, roughness: .25 });
-    top.rotation.x = -.1;
-    const visor = mesh(new THREE.SphereGeometry(.5, 28, 8, Math.PI, Math.PI, 0, Math.PI / 2), dark, 0, .3, -.12);
-    visor.scale.set(1, .12, .95); visor.rotation.x = -.2;
-    const badge = mesh(new THREE.SphereGeometry(.09, 12, 10), gilt, 0, .42, -.52);
-    badge.scale.z = .4;
-    own.add(top, mesh(new THREE.CylinderGeometry(.5, .5, .16, 36), dark, 0, .33, .02), visor, badge);
-    const chest = mesh(new THREE.SphereGeometry(.08, 12, 10), gilt, -.2, .78, -.38), tash = mesh(new THREE.TorusGeometry(.1, .035, 8, 20, Math.PI), hair, 0, -.14, -.45);
-    chest.scale.z = .35; tash.scale.set(1.5, .7, .6);
-    body.add(chest, mesh(new THREE.CylinderGeometry(.485, .485, .1, 32), dark, 0, .35, 0));
-    plain.add(tash);
+  } else if (L.hat === 'ducon') { // đầu vuốt vàng hoe, kính đen, dây chuyền vàng, sẹo má
+    const bleach = mat(0xf2c230, { roughness: .6 }), gilt = mat(0xf0b83c, { metalness: .8, roughness: .25 }), lens = mat(0x0b0b0d, { metalness: .6, roughness: .15 });
+    for (let i = 0; i < 6; i++) { // mào chạy từ trán ra sau gáy
+      const a = -.5 + i * .34, tuft = mesh(new THREE.ConeGeometry(.13, .46 - Math.abs(i - 2) * .04, 10), bleach, 0, Math.cos(a) * .57, Math.sin(a) * .57);
+      tuft.rotation.x = a;
+      own.add(tuft);
+    }
+    for (const s of [-1, 1]) plain.add(mesh(new THREE.BoxGeometry(.22, .16, .05), lens, s * .158, .02, -.475));
+    plain.add(mesh(new THREE.BoxGeometry(.12, .025, .03), lens, 0, .075, -.48));
+    for (const [w, h, turn] of [[.022, .15, .5], [.09, .018, .5]]) {
+      const scar = mesh(new THREE.BoxGeometry(w, h, .02), mat(0x9c4a3c), .28, -.14, -.375);
+      scar.rotation.set(0, -.65, turn);
+      plain.add(scar);
+    }
+    smile.rotation.z += .4; // cười nhếch mép
+    const chain = mesh(new THREE.TorusGeometry(.2, .032, 8, 28, Math.PI), gilt, 0, .9, -.37);
+    chain.rotation.set(.3, 0, Math.PI);
+    const pendant = mesh(new THREE.SphereGeometry(.07, 12, 10), gilt, 0, .69, -.42);
+    pendant.scale.z = .45;
+    body.add(chain, pendant);
   }
   const cig = new THREE.Group(), ash = mat(0xff6a2a, { emissive: 0xff5a1a, emissiveIntensity: 1.6 });
   const paper = mesh(new THREE.CylinderGeometry(.028, .028, .26, 10), mat(0xf6f0e2), 0, 0, -.13), tip = mesh(new THREE.SphereGeometry(.036, 10, 8), ash, 0, 0, -.27);
@@ -258,7 +269,7 @@ export function makeAvatar(look) {
     for (const b of bones) b.visible = on;
     if (on) {
       flesh = [];
-      whole.traverse((o) => { if (o.isMesh && !o.userData.bone) { flesh.push([o, o.material]); o.material = ghost; } });
+      whole.traverse((o) => { if (o.isMesh && !o.userData.bone && !o.userData.car) { flesh.push([o, o.material]); o.material = ghost; } });
     } else {
       for (const [o, m] of flesh) o.material = m;
       flesh = null;
@@ -279,7 +290,7 @@ export function makeAvatar(look) {
   frizz.visible = smoke.visible = false;
   head.add(frizz, smoke);
 
-  const phase = look === 'cop' ? .6 : look * 1.7;
+  const phase = look === 'thug' ? .6 : look * 1.7;
   let mood = 0, moodUntil = 0, now = 0, hitAt = -9, hitPower = 0, stainUntil = 0, talkUntil = 0, laughUntil = 0, throwAt = -9, crushAt = -9, kickAt = -9, knockAt = -9, zapAt = -9, zapFor = 0, shockAt = -9, act = null, actAt = 0, pace = 0, step = 0, leap = 0;
   let ragged = false, hatted = false, sooty = false, burnt = false;
   /** Chọn nón hay tóc để hiện, rồi đặt vương miện và mây lên đúng đỉnh đầu. */
@@ -300,6 +311,43 @@ export function makeAvatar(look) {
     const m = makeProp(kind);
     m.position.set(...(GRIP[kind] ?? [0, .28, 0]));
     grip.add(m);
+  }
+  // ô tô đồ chơi: dựng khi leo lên lần đầu; nằm trong whole nên bị đá thì lộn theo cả xe
+  let car = null, riding = false;
+  const wheels = [];
+  function buildCar() {
+    const g = new THREE.Group(), paint = mat(CAR_PAINT[(look === 'thug' ? 0 : look) % CAR_PAINT.length], { roughness: .3, metalness: .15 });
+    const rubber = mat(0x1b1a1c, { roughness: .9 }), cream = mat(0xf7efdc, { roughness: .45 }), sun = mat(0xf5c542, { roughness: .35 });
+    const lamp = mat(0xfff3c4, { emissive: 0xffd76a, emissiveIntensity: 1.2 }), tail = mat(0xd8392b, { emissive: 0x9c1d12, emissiveIntensity: .9 });
+    const tube = (radius, long, m, x, y, z, turn = 'x') => {
+      const t = mesh(new THREE.CapsuleGeometry(radius, long, 6, 16), m, x, y, z);
+      t.rotation[turn] = Math.PI / 2;
+      g.add(t);
+      return t;
+    };
+    tube(.26, .62, paint, 0, -.3, -.66, 'z').scale.set(.9, 1, 1); // mũi xe
+    tube(.26, .62, paint, 0, -.28, .62, 'z'); // đuôi xe
+    for (const s of [-1, 1]) tube(.19, 1.05, paint, s * .54, -.33, 0); // hông xe
+    g.add(mesh(new THREE.BoxGeometry(1.02, .14, 1.5), paint, 0, -.48, 0), mesh(new THREE.BoxGeometry(.9, .34, .12), cream, 0, -.08, .5));
+    for (const x of [-.58, .58]) for (const z of [-.6, .6]) {
+      const wheel = new THREE.Group();
+      wheel.position.set(x * 1.22, -.54, z);
+      const tyre = mesh(new THREE.CylinderGeometry(.25, .25, .17, 24), rubber), hub = mesh(new THREE.CylinderGeometry(.11, .11, .19, 16), sun);
+      tyre.rotation.z = hub.rotation.z = Math.PI / 2;
+      wheel.add(tyre, hub, mesh(new THREE.BoxGeometry(.2, .05, .34), cream)); // nan bánh để thấy bánh quay
+      wheels.push(wheel);
+      g.add(wheel);
+    }
+    for (const s of [-1, 1]) g.add(mesh(new THREE.SphereGeometry(.085, 14, 10), lamp, s * .26, -.24, -.9), mesh(new THREE.SphereGeometry(.065, 12, 8), tail, s * .26, -.22, .88));
+    const rim = mesh(new THREE.TorusGeometry(.19, .035, 10, 28), rubber, 0, .34, -.66);
+    rim.rotation.x = -.55;
+    const column = mesh(new THREE.CylinderGeometry(.03, .03, .42, 8), rubber, 0, .13, -.71);
+    column.rotation.x = .2;
+    const flag = mesh(new THREE.ConeGeometry(.1, .28, 3), sun, .5, .62, .72);
+    flag.rotation.z = -Math.PI / 2; flag.scale.z = .2;
+    g.add(rim, column, mesh(new THREE.CylinderGeometry(.015, .015, .9, 6), cream, .36, .25, .72), flag);
+    g.traverse((o) => { o.userData.car = true; });
+    return g;
   }
   const axis = new THREE.Vector3(1, 0, 0), waist = new THREE.Vector3(0, .9, 0);
   return {
@@ -341,9 +389,15 @@ export function makeAvatar(look) {
     walk(up, speed, air) {
       standing = up;
       stool.visible = !up;
-      for (const l of legs) l.visible = up;
+      for (const l of legs) l.visible = up && !riding;
+      if (car) car.visible = up && riding;
       pace = up && !air ? speed : 0;
       leap = air;
+    },
+    /** Ngồi lên ô tô đồ chơi hay bước xuống. */
+    ride(on) {
+      if (on && !car) { car = buildCar(); whole.add(car); }
+      riding = on;
     },
     /** Món cầm trên tay, chỉ hiện lúc đứng; null là tay không. */
     hold(kind) { held = kind; },
@@ -387,7 +441,10 @@ export function makeAvatar(look) {
       const m = t < moodUntil ? mood : 0;
       body.position.y = m > 0 ? Math.abs(Math.sin(t * 7)) * .3 : 0;
       if (t < laughUntil) body.position.y = Math.abs(Math.sin(t * 16)) * .09;
-      if (pace > .05) body.position.y += Math.abs(Math.sin(step)) * .1 * pace;
+      if (riding) { // ngồi trên xe thì không nhún theo bước chân, chỉ rung nhẹ theo máy
+        for (const w of wheels) w.rotation.x = -step * .9;
+        if (pace > .05) body.position.y += Math.sin(t * 34 + phase) * .012 * pace;
+      } else if (pace > .05) body.position.y += Math.abs(Math.sin(step)) * .1 * pace;
       legs.forEach((l, i) => { l.rotation.x = Math.sin(step + i * Math.PI) * .7 * pace + (i ? -.7 : .5) * leap; });
       const h = t - hitAt, sway = h >= 0 && h < 1.2 ? Math.sin(h * 13) * Math.exp(-h * 3.5) * hitPower : 0;
       const w = t - throwAt, throwing = w < .75; // ngả ra lấy đà, xoay hông quật tới, rồi thu tay về

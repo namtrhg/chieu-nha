@@ -241,7 +241,7 @@ let game = null;
 let lift = 0;
 let baucua = null;       // chiếu, bát và xúc xắc bầu cua; chơi tới mới dựng
 let typhu = null;        // bàn cờ tỉ phú, cũng vậy
-let corners = null;      // chuồng, cảnh sát, góc hút thuốc
+let corners = null;      // chuồng, du côn, góc hút thuốc
 let pileKey = '';        // tiến lên: bộ bài đang nằm giữa bàn
 let selected = new Set();
 const leaving = new Set();
@@ -277,7 +277,7 @@ function layoutAngles(players) {
 // ---------- đi dạo ----------
 // Mỗi máy xếp ghế một kiểu (mình luôn ngồi gần nhất), nên chỗ đứng gửi đi tính bằng phần vòng ghế kể từ ghế mình,
 // kèm khoảng cách tới tâm bàn. NEAR: sát lưng người ngồi; ai cũng chỉ đi được từ đó ra tới FAR.
-const TURN = Math.PI * 2, NEAR = WALK_NEAR, FAR = WALK_FAR, PACE = 4.4, HANG = .62, VAULT = .75, FLOOR = -.75; // VAULT: giây nhảy lên, xuống bàn
+const TURN = Math.PI * 2, NEAR = WALK_NEAR, FAR = WALK_FAR, PACE = 4.4, CAR = 8.4, HANG = .62, VAULT = .75, FLOOR = -.75; // VAULT: giây nhảy lên, xuống bàn
 let ring = [];
 let ringAngles = [];
 let roam = null; // mình đang đi dạo: { x, z, vx, vz, right, ahead: cần gạt, yaw, tilt, at: người đang soi, turn }
@@ -308,12 +308,13 @@ export function setRoam(on) {
     seat.avatar.setTitle(seat.title);
     seat.avatar.fry(!!seat.jail);
     seat.avatar.smoke(!!seat.smoke);
+    seat.avatar.ride(!!seat.car);
     seat.face = seat.a = 0; seat.r = roam.z; seat.y = FLOOR; seat.top = false; seat.vault = null; seat.jumpAt = -9; // đứng sẵn đúng chỗ, khỏi tính là vừa bước lùi
     scene.add(seat.avatar.root);
   } else {
     roam = null; aim = null;
     yaw = wrap(yaw);
-    if (seat) { seat.avatar?.dispose(); seat.avatar = null; }
+    if (seat) { seat.avatar?.dispose(); seat.avatar = null; seat.car = false; }
   }
   canvas.style.cursor = '';
 }
@@ -332,6 +333,8 @@ export function jump(id = meId) {
   return true;
 }
 export const onTop = () => !!roam?.top;
+/** Mình đang lái ô tô đồ chơi. */
+export const driving = () => !!roam && !roam.top && !!seats.get(meId)?.car;
 export const jailed = () => !!seats.get(meId)?.jail;
 export const nearSmoke = () => !!roam && !roam.top && Math.hypot(roam.x - SMOKE[0], roam.z - SMOKE[1]) < SMOKE_R;
 /** Nhảy lên giữa bàn, hoặc từ bàn nhảy xuống sàn. */
@@ -342,6 +345,7 @@ export function mount() {
   const r = Math.hypot(roam.x, roam.z), a = r > .3 ? Math.atan2(roam.x, roam.z) : roam.yaw; // đứng ngay giữa thì nhảy lùi về phía ống kính
   roam.top = !roam.top;
   const to = roam.top ? 1 : NEAR + .3;
+  if (roam.top) { seat.car = false; seat.avatar.ride(false); } // xe không lên bàn được
   Object.assign(roam, { x: Math.sin(a) * to, z: Math.cos(a) * to, vx: 0, vz: 0, px: 0, pz: 0 });
 }
 /** Mình đang trong ván còn người này đứng trên bàn: vẽ mờ, không nhãn, không hiệu ứng, chạm xuyên qua, để khỏi che bài. */
@@ -380,9 +384,9 @@ export function carry(id, kind) {
   seat.hold = kind;
   seat.avatar?.hold(kind);
 }
-function bump(x, z) {
-  for (const [cx, cz, rad] of WALLS) {
-    const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz);
+function bump(x, z, pad = 0) { // pad: xe to hơn người
+  for (const [cx, cz, wide] of WALLS) {
+    const rad = wide + pad, dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz);
     if (d < rad && d > 1e-4) { const k = rad / d; x = cx + dx * k; z = cz + dz * k; }
     else if (d <= 1e-4) { x = cx + rad; z = cz; }
   }
@@ -396,16 +400,27 @@ function stepRoam(dt) {
     Object.assign(roam, { caged: false, x: CELL[0] * k, z: CELL[1] * k });
   }
   if (corners?.held(meId) || clock < stunned) { roam.vx = roam.vz = 0; }
-  const s = Math.sin(roam.yaw), c = Math.cos(roam.yaw), k = 1 - Math.exp(-dt * 12), pace = (corners?.held(meId) || clock < stunned) ? 0 : PACE; // đang bị giật thì chân cứng đơ
+  const car = driving(), full = car ? CAR : PACE;
+  const s = Math.sin(roam.yaw), c = Math.cos(roam.yaw), k = 1 - Math.exp(-dt * (car ? 3 : 12)), pace = (corners?.held(meId) || clock < stunned) ? 0 : full; // đang bị giật thì chân cứng đơ; xe thì có đà, trớn
   roam.vx += ((c * roam.right - s * roam.ahead) * pace - roam.vx) * k;
   roam.vz += ((-s * roam.right - c * roam.ahead) * pace - roam.vz) * k;
-  roam.x += (roam.vx + roam.px) * dt; roam.z += (roam.vz + roam.pz) * dt; // px, pz: đà bị đá văng, tắt dần
+  const arc = car && !!(roam.right || !roam.ahead), a0 = Math.atan2(roam.x, roam.z), mx = (roam.vx + roam.px) * dt, mz = (roam.vz + roam.pz) * dt; // px, pz: đà bị đá văng, tắt dần
+  if (arc) { // xe ôm cua quanh bàn: giữ rẽ là chạy thành vòng tròn, không văng dần ra ngoài
+    const r0 = Math.hypot(roam.x, roam.z) || 1, r1 = r0 + mx * Math.sin(a0) + mz * Math.cos(a0), a1 = a0 + (mx * Math.cos(a0) - mz * Math.sin(a0)) / r0;
+    roam.x = Math.sin(a1) * r1; roam.z = Math.cos(a1) * r1;
+  } else { roam.x += mx; roam.z += mz; }
   const fade = Math.exp(-dt * 4);
   roam.px *= fade; roam.pz *= fade;
-  const r = Math.hypot(roam.x, roam.z) || 1, fit = (roam.top ? Math.min(TABLE_FAR, r) : Math.max(NEAR, Math.min(FAR, r))) / r; // chạm bàn hay tường thì trượt dọc theo
+  const r = Math.hypot(roam.x, roam.z) || 1, fit = (roam.top ? Math.min(TABLE_FAR, r) : Math.max(car ? NEAR + .4 : NEAR, Math.min(FAR, r))) / r; // chạm bàn hay tường thì trượt dọc theo
   roam.x *= fit; roam.z *= fit;
-  if (!roam.top) [roam.x, roam.z] = bump(roam.x, roam.z);
-  roam.yaw += roam.right * dt * .62; // đi ngang thì ống kính vòng theo, bàn luôn nằm trong khung
+  if (!roam.top) [roam.x, roam.z] = bump(roam.x, roam.z, car ? .3 : 0);
+  let turn = roam.right * dt * .62 * (full / PACE); // đi ngang thì ống kính vòng theo, bàn luôn nằm trong khung
+  if (arc) { // ống kính bám sau xe, đà cũng quay theo
+    const a1 = Math.atan2(roam.x, roam.z), da = wrap(a1 - a0), co = Math.cos(da), si = Math.sin(da), { vx, vz } = roam;
+    turn = da + (roam.right ? wrap(a1 - roam.yaw - da) * (1 - Math.exp(-dt * 3)) : 0);
+    roam.vx = vx * co + vz * si; roam.vz = vz * co - vx * si;
+  }
+  roam.yaw += turn;
 }
 /** Trong chuồng: tới nơi rồi thì đi tự do, đụng song thì dừng. Ống kính đứng yên cho dễ lái. */
 function stepPen(seat, dt) {
@@ -428,6 +443,7 @@ function moveSeat(id, seat, dt) {
   const x0 = Math.sin(seat.a) * seat.r, z0 = Math.cos(seat.a) * seat.r;
   const locked = !seat.jail ? null : id === meId && roam?.caged ? { a: Math.atan2(roam.x, roam.z), r: Math.hypot(roam.x, roam.z) } : caged(seat);
   const up = !!locked || seat.walk != null || id === meId;
+  const cap = (seat.car ? CAR : PACE) * 1.3; // người đang lái thì đuổi theo nhanh hơn
   const top = id === meId ? !!roam?.top : up && !locked && seat.walk?.[1] <= TABLE_FAR;
   if (top !== seat.top) { seat.top = top; seat.vault = { at: clock, x: x0, z: z0, y: seat.y }; }
   let away = up, ground = top ? 0 : FLOOR, fly = 0;
@@ -440,19 +456,19 @@ function moveSeat(id, seat, dt) {
     if (k === 1) seat.vault = null;
   } else if (locked) {
     const gap = wrap(locked.a - seat.a);
-    seat.a += Math.sign(gap) * Math.min(Math.abs(gap) * Math.min(1, dt * 8), PACE * 1.3 * dt / Math.max(.4, seat.r));
+    seat.a += Math.sign(gap) * Math.min(Math.abs(gap) * Math.min(1, dt * 8), cap * dt / Math.max(.4, seat.r));
     seat.r += (locked.r - seat.r) * Math.min(1, dt * 6);
   } else if (top && id !== meId) { // trên bàn thì đi thẳng tới chỗ mới, không vòng quanh tâm
     const goal = polar(toAngle(id, seat.walk[0]), seat.walk[1]), gap = Math.hypot(goal.x - x0, goal.z - z0);
-    const k = gap ? Math.min(1, dt * 8, PACE * 1.3 * dt / gap) : 0, x = x0 + (goal.x - x0) * k, z = z0 + (goal.z - z0) * k;
+    const k = gap ? Math.min(1, dt * 8, cap * dt / gap) : 0, x = x0 + (goal.x - x0) * k, z = z0 + (goal.z - z0) * k;
     seat.a = Math.atan2(x, z); seat.r = Math.hypot(x, z);
   } else if (id === meId) { seat.a = Math.atan2(roam.x, roam.z); seat.r = Math.hypot(roam.x, roam.z); } else {
     const gap = wrap((up ? toAngle(id, seat.walk[0]) : seat.angle) - seat.a);
     away = up || Math.abs(gap) > .06;
     const r = up ? seat.walk[1] : away ? Math.max(NEAR, seat.r - dt * 2) : SEAT_R;
-    seat.r += Math.sign(r - seat.r) * Math.min(Math.abs(r - seat.r) * Math.min(1, dt * 8) + (up ? 0 : dt), PACE * 1.3 * dt, Math.abs(r - seat.r));
+    seat.r += Math.sign(r - seat.r) * Math.min(Math.abs(r - seat.r) * Math.min(1, dt * 8) + (up ? 0 : dt), cap * dt, Math.abs(r - seat.r));
     if (!up && seat.r <= SEAT_R + .05) seat.a = seat.angle;
-    else if (seat.r > NEAR - .3 || !away) seat.a += Math.sign(gap) * Math.min(Math.abs(gap) * Math.min(1, dt * 8), PACE * 1.3 * dt / seat.r);
+    else if (seat.r > NEAR - .3 || !away) seat.a += Math.sign(gap) * Math.min(Math.abs(gap) * Math.min(1, dt * 8), cap * dt / seat.r);
   }
   const standing = up || !!seat.vault || seat.r > SEAT_R + .05;
   const dx = Math.sin(seat.a) * seat.r - x0, dz = Math.cos(seat.a) * seat.r - z0, speed = dt ? Math.hypot(dx, dz) / dt : 0;
@@ -715,7 +731,7 @@ export function sync(s) {
   for (const p of s.players) {
     let seat = seats.get(p.id);
     if (!seat) {
-      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look), look: p.look, title: null, mask: null, hat: false, hold: null, walk: null, pen: null, jail: false, smoke: false, spot: 0, puffing: false, r: SEAT_R, y: FLOOR, top: false, vault: null, jumpAt: -9 };
+      seat = { angle: angles.get(p.id), stack: new THREE.Group(), bet: 0, counts: [], avatar: p.id === meId ? null : makeAvatar(p.look), look: p.look, title: null, mask: null, hat: false, hold: null, walk: null, pen: null, jail: false, smoke: false, car: null, spot: 0, puffing: false, r: SEAT_R, y: FLOOR, top: false, vault: null, jumpAt: -9 };
       seat.a = p.walk == null ? seat.angle : toAngle(p.id, p.walk[0]);
       seat.face = seat.a;
       if (p.walk != null) { seat.r = p.walk[1]; seat.top = seat.r <= TABLE_FAR; if (seat.top) seat.y = 0; }
@@ -727,6 +743,12 @@ export function sync(s) {
     seat.walk = p.walk; seat.gone = p.left; seat.jail = !!p.jail; if (p.id !== meId || !roam?.caged) seat.pen = p.pen; seat.smoke = !!p.smoke; seat.puffing = !!p.smoke;
     seat.avatar?.fry(!!p.jail);
     seat.avatar?.smoke(!!p.smoke);
+    const car = !!p.car && !(p.id === meId && roam?.top); // mình vừa nhảy lên bàn thì máy chủ còn chưa hay
+    if (seat.car !== car) {
+      if (seat.car === false && car) hooks.sound('horn'); // vừa leo lên: bóp còi cho cả bàn nghe
+      seat.car = car;
+      seat.avatar?.ride(seat.car);
+    }
     if (seat.mask !== p.mask) { seat.mask = p.mask; seat.avatar?.setMask(p.mask); }
     if (seat.hat !== p.hat) { seat.hat = p.hat; seat.avatar?.setHat(p.hat); }
     if (p.id !== meId) carry(p.id, p.hold); // món của mình thì theo nút vừa bấm, khỏi chờ máy chủ
@@ -1278,13 +1300,14 @@ export function start(onFrame) {
         camTo.copy(lookTo).add(polar(yaw, Math.cos(up) * d, Math.sin(up) * d));
       } else if (roam) { // theo sau lưng nhân vật của mình
         const d = wide ? 7.8 : 10.5, up = .16 + roam.tilt * .95;
-        lookTo.set(roam.x, roam.top ? 1.05 : .3, roam.z).add(polar(yaw, wide ? -2 : -1.2));
+        // điện thoại: xe thấp hơn người nên hạ điểm nhìn, kẻo hai hàng nút che mất xe
+        lookTo.set(roam.x, roam.top ? 1.05 : driving() ? (wide ? -1.7 : -.9) : .3, roam.z).add(polar(yaw, wide ? -2 : -1.2));
         camTo.copy(lookTo).add(polar(yaw, Math.cos(up) * d, Math.sin(up) * d));
       }
       if (roam && !who && !seats.get(meId)?.jail) clearCell(camTo, lookTo);
       if (yaw && !roam) { camTo.applyAxisAngle(Y, yaw); lookTo.applyAxisAngle(Y, yaw); }
     }
-    const k = 1 - Math.exp(-dt * (roam && !roam.at ? 7 : 3));
+    const k = 1 - Math.exp(-dt * (driving() && !roam.at ? 16 : roam && !roam.at ? 7 : 3)); // xe chạy nhanh thì ống kính phải bám sát
     camera.position.lerp(camTo, k);
     look.lerp(lookTo, k);
     camera.lookAt(look);

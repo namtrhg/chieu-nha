@@ -38,7 +38,10 @@ input::placeholder { color: #7d9995; }
 #code::placeholder { letter-spacing: .14em; }
 #joinForm .check { display: flex; gap: 8px; align-items: center; min-height: 32px; color: inherit; cursor: pointer; }
 .check input { width: 20px; min-height: 20px; margin: 0; accent-color: var(--gold); }
-#rooms { width: min(340px, 100%); margin-top: 14px; padding: 14px 18px; border-radius: 16px; background: rgb(11 31 36 / .9); border: 1px solid var(--line); }
+.doors { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; width: 100%; max-width: 694px; }
+#lobby > .doors { pointer-events: none; }
+.doors > * { pointer-events: auto; }
+#rooms { width: min(340px, 100%); padding: 14px 18px; border-radius: 16px; background: rgb(11 31 36 / .9); border: 1px solid var(--line); }
 #rooms h2 { font-size: 17px; margin: 0 0 6px; }
 #roomsNote { margin: 0; font-size: 14px; color: var(--muted); }
 #roomsNote:empty { display: none; }
@@ -99,9 +102,9 @@ footer button { pointer-events: auto; }
 @media (max-width: 360px) { #meBar { gap: 6px; } #meBar button { padding-inline: 11px; } }
 #actions .stick { width: 112px; height: 112px; margin-right: auto; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: rgb(11 31 36 / .6); pointer-events: auto; touch-action: none; }
 .stick i { width: 48px; height: 48px; border-radius: 50%; background: var(--gold); pointer-events: none; }
-#actions .acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; pointer-events: auto; }
+#actions .acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; pointer-events: auto; }
 #actions .acts button { width: 62px; height: 62px; min-height: 0; font-size: 14px; padding: 0; border-radius: 50%; line-height: 1.15; touch-action: none; user-select: none; -webkit-user-select: none; }
-#actions .acts .mount { white-space: normal; } /* nút tròn nhỏ thì "Lên bàn" xuống hai dòng */
+#actions .acts .mount, #actions .acts .car { white-space: normal; } /* nút tròn nhỏ thì "Lên bàn", "Xuống xe" xuống hai dòng */
 #actions .acts .zap.ready { background: #14507e; border-color: #7fd0ff; box-shadow: 0 0 0 2px #7fd0ff; }
 #actions .acts .kick.ready { background: var(--lacquer); border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
 .bag { position: relative; width: 100%; display: flex; gap: 5px; padding: 2px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; touch-action: pan-x; scroll-snap-type: x mandatory; scroll-padding: 2px; } /* dừng đúng ô để hai hàng luôn thẳng cột */
@@ -116,9 +119,9 @@ footer button { pointer-events: auto; }
 kbd { display: none; font: 700 11px/1 var(--body); }
 @media (hover: hover) and (pointer: fine) { /* máy tính đã có phím */
   #actions .stick, #actions .jump { display: none; }
-  #actions .acts { width: 100%; grid-template-columns: repeat(5, auto); }
+  #actions .acts { width: 100%; grid-template-columns: repeat(6, auto); }
   #actions .acts button { width: auto; height: 52px; font-size: 15px; border-radius: 12px; }
-  #actions .acts .mount { white-space: nowrap; }
+  #actions .acts .mount, #actions .acts .car { white-space: nowrap; }
   .acts kbd { display: inline-block; margin-left: 6px; padding: 3px 6px; border: 1px solid currentColor; border-radius: 5px; opacity: .75; }
   .bag kbd { display: block; position: absolute; left: 4px; top: 4px; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 }
@@ -290,7 +293,12 @@ dialog button { width: 100%; }
   #meBar { pointer-events: none; } #meBar > * { pointer-events: auto; }
 }
 @media (max-height: 480px) and (min-width: 640px) and (hover: none), (max-height: 480px) and (min-width: 640px) and (pointer: coarse) { #actions .acts button { width: 50px; } }
-@media (max-width: 359px) { #actions .acts button { width: 52px; height: 52px; font-size: 13px; } }
+/* cửa sổ thấp mà hẹp: sáu nút một hàng đè lên "Về ghế", nên xếp hai hàng */
+@media (max-height: 480px) and (min-width: 640px) and (max-width: 899px) and (hover: hover) and (pointer: fine) { #actions .acts { width: auto; margin-inline: auto; grid-template-columns: repeat(3, auto); } }
+@media (max-height: 480px) and (min-width: 640px) and (max-width: 779px) and (hover: none), (max-height: 480px) and (min-width: 640px) and (max-width: 779px) and (pointer: coarse) { #actions .stick { width: 84px; height: 84px; } #actions .acts { gap: 6px; } #actions .acts button { width: 44px; height: 44px; font-size: 11.5px; } }
+/* bốn nút một hàng cạnh cần gạt: màn hẹp thì thu nhỏ cho vừa */
+@media (max-width: 400px) and (hover: none), (max-width: 400px) and (pointer: coarse) { #actions .stick { width: 100px; height: 100px; } #actions .acts { gap: 6px; } #actions .acts button { width: 50px; height: 50px; font-size: 12.5px; } }
+@media (max-width: 349px) and (hover: none), (max-width: 349px) and (pointer: coarse) { #actions .stick { width: 92px; height: 92px; } #actions .acts button { width: 44px; height: 44px; font-size: 11.5px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01s !important; transition: none !important; } }
 
 /* ---------- cờ tỉ phú ---------- */

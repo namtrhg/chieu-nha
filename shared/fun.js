@@ -215,7 +215,7 @@ export function toPen(x, z) {
   const dx = x - CELL[0], dz = z - CELL[1];
   return [Math.cos(PEN_A) * dx - Math.sin(PEN_A) * dz, Math.sin(PEN_A) * dx + Math.cos(PEN_A) * dz];
 }
-/** Ném dồn dập trong khoảng times.heat: tới warn món thì cảnh sát nhắc, tới max món thì bị bắt. */
+/** Ném dồn dập trong khoảng times.heat: tới warn món thì du côn nhắc, tới max món thì bị tóm. */
 export const HEAT = { warn: 4, max: 6 };
-/** Đút lót công an: chỉ ai đang lời từ chừng này trong sổ mới đủ tiền. Tiền sang dòng "Công an" (id COP) nên sổ vẫn cân. */
-export const BRIBE = 500_000, COP = 'congan';
+/** Nộp tiền chuộc thân cho du côn: chỉ ai đang lời từ chừng này trong sổ mới đủ tiền. Tiền sang dòng "Du côn" (id THUG) nên sổ vẫn cân. */
+export const BRIBE = 500_000, THUG = 'ducon';
