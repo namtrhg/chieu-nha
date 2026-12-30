@@ -8,6 +8,7 @@ import { gpBotKeys, newDriver } from '../shared/gp/bot.js';
 import { KEY, newCar, step } from '../shared/gp/car.js';
 import { CIRCUIT_IDS, locate, pointAt, randomCircuit, trackById } from '../shared/gp/track.js';
 import { createSplits, nextCorner } from '../public/gp/timing.js';
+import { brakeHelp, createSteerHelp } from '../public/gp/assist.js';
 
 /** Số ngẫu nhiên lặp lại được. */
 function seeded(a) {
@@ -251,4 +252,68 @@ test('phòng Đua Công Thức qua mạng: chọn đường, thêm máy, đua, c
   a.send({ t: 'setGame', game: 'chaos' }); // đổi trò thì đường đã chọn không còn hợp lệ
   await a.until((c) => c.state.game === 'chaos');
   assert.equal(a.state.mapChoice, 'random');
+});
+
+/** Chạy một vòng chỉ với trợ lái; push là phím trái phải người chơi giữ. */
+function assistedLap(map, push) {
+  const race = new GpRace(entrants(1), { map, countdown: 0, laps: 1 });
+  const me = race.racers.get('p0'), pilot = createSteerHelp();
+  let seq = 0, off = 0, walls = 0;
+  while (!me.place && race.n < 3000) {
+    const { a, reset } = pilot.drive(race.track, me.car, push(race.n));
+    const k = brakeHelp(race.track, me.car, KEY.gas | (reset ? KEY.reset : 0), true);
+    race.input('p0', { s: ++seq, k, a });
+    race.tick();
+    walls += race.snapshot().ev.filter((e) => e[0] === 'wall').length;
+    if (me.car.off > 1) off++;
+  }
+  return { done: !!me.place, off: off / race.n, walls };
+}
+
+test('trợ lái: không đụng phím vẫn chạy trọn vòng trên đường', () => {
+  for (const map of CIRCUIT_IDS) {
+    const run = assistedLap(map, () => 0);
+    assert.ok(run.done && run.off < .05 && run.walls === 0, `${map}: ${JSON.stringify(run)}`);
+  }
+});
+
+test('trợ lái: giữ rịt một bên cũng không lao vào rào', () => {
+  for (const map of CIRCUIT_IDS) for (const side of [-1, 1]) {
+    const run = assistedLap(map, () => side);
+    assert.ok(run.done && run.off < .2 && run.walls <= 2, `${map} ${side}: ${JSON.stringify(run)}`);
+  }
+});
+
+test('trợ lái: bấm trái phải thì xe dạt đúng bên, buông thì trôi về đường đẹp', () => {
+  const track = trackById('vinh');
+  const lineGap = (car) => car.d - track.samples[car.i].line;
+  const race = new GpRace(entrants(1), { map: 'vinh', countdown: 0 });
+  const car = race.racers.get('p0').car, pilot = createSteerHelp();
+  let seq = 0;
+  const go = (push, ticks) => {
+    for (let i = 0; i < ticks; i++) {
+      const { a } = pilot.drive(track, car, push);
+      race.input('p0', { s: ++seq, k: KEY.gas, a });
+      race.tick();
+    }
+  };
+  Object.assign(car, pointAt(track, 40), { s: 40, d: 0 });
+  go(0, 20);
+  const before = lineGap(car);
+  go(1, 25);
+  const pushed = lineGap(car);
+  assert.ok(pushed - before > 1.5, `dạt được ${pushed - before}`);
+  go(0, 90);
+  assert.ok(Math.abs(lineGap(car)) < Math.abs(pushed) / 2, `còn lệch ${lineGap(car)}`);
+});
+
+test('trợ lái: quay ngược đầu hai giây thì xin đặt lại xe', () => {
+  const track = trackById('doi');
+  const at = pointAt(track, 300);
+  const car = newCar(at.x, at.y, at.h + Math.PI, at.i);
+  car.s = 300;
+  const pilot = createSteerHelp();
+  let asked = 0;
+  for (let i = 0; i < 60; i++) if (pilot.drive(track, car, 0).reset) asked++;
+  assert.equal(asked, 1);
 });
