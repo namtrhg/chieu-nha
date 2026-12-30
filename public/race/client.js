@@ -3,7 +3,7 @@
 import { CHECKPOINTS, FINISH_X, inRect } from '/shared/race/track.js';
 import { MAPS, MAP_IDS, mapById } from '/shared/race/maps.js';
 import { KEY, step } from '/shared/race/physics.js';
-import { RACE_TICKS, TICKS_PER_SECOND } from '/shared/race/race.js';
+import { BOMB_RADIUS, BOMB_THROW, RACE_TICKS, TICKS_PER_SECOND } from '/shared/race/race.js';
 import { LOOKS } from '../avatars.js';
 import { EMOTES } from '/shared/fun.js';
 import { createDraw } from './draw.js';
@@ -95,7 +95,11 @@ export function createRace({ send, toast, buzz, sound, view, onChange }) {
   bottom.append(placeText, slots[0], slots[1], stamina);
   stick.append(knob);
   touch.append(stick, pads);
-  help.textContent = 'WASD hoặc mũi tên để chạy, Space nhảy, Shift tăng tốc, E dùng đồ, chuột để ngắm bom';
+  for (const [caps, text] of [[['W', 'A', 'S', 'D'], 'hoặc mũi tên: chạy'], [['Space'], 'nhảy'], [['Shift'], 'giữ để tăng tốc'], [['E', 'Click'], 'dùng đồ, chuột để ngắm'], [['1', '–', '5'], 'cà khịa']]) {
+    const line = el('p');
+    line.append(...caps.map((c) => el(c === '–' ? 'span' : 'kbd', '', c)), el('span', '', text));
+    help.append(line);
+  }
   const intro = el('div', 'rintro'); // tên đường hiện lúc đếm ngược
   intro.hidden = true;
   intro.append(el('small', '', 'Đường đua'), el('b'), el('span'));
@@ -116,6 +120,9 @@ export function createRace({ send, toast, buzz, sound, view, onChange }) {
   // ---------- bàn phím, chuột, chạm ----------
   const held = new Set(), pressed = new Set(); // pressed: bấm rồi thả nhanh hơn một tick vẫn được tính
   let mouse = null, mouseAt = 0, padDirs = [];
+  // bấm nhảy sớm chừng 0,2 giây trước khi chạm đất vẫn ăn: nhớ lại, chạm đất mới gửi
+  const JUMP_BUFFER = 4;
+  let wantJump = 0, jumpTicks = 0;
   const mine = () => state?.players.find((p) => p.id === state.me);
   const inRace = () => !!mine()?.inRound;
   const driving = () => visible && inRace() && !!pred && (state.phase === 'countdown' || state.phase === 'racing');
@@ -150,18 +157,22 @@ export function createRace({ send, toast, buzz, sound, view, onChange }) {
   function release() {
     if (!held.size && !padDirs.length && !pressed.size) return;
     held.clear(); pressed.clear(); padDirs = [];
+    wantJump = jumpTicks = 0;
     knob.style.transform = '';
     if (driving()) send({ t: 'ri', s: ++seq, k: 0, a: null }); // chuyển tab thì nhân vật đứng lại
   }
   addEventListener('keydown', (e) => {
+    if (e.key === 'Meta') release(); // macOS nuốt mất keyup khi đang giữ Cmd, không nhả thì chạy mãi
     if (!visible || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, dialog')) return;
     const emote = TAUNTS[/^(?:Digit|Numpad)([1-5])$/.exec(e.code)?.[1] - 1];
     if (emote) { e.preventDefault(); if (!e.repeat) taunt(emote[0]); return; }
     const name = CODES[e.code];
     if (!name || state.phase === 'result') return;
-    if (e.code === 'Space' && e.target.closest?.('button')?.matches(':focus-visible')) return;
+    // đang đua thì Space luôn là nhảy, không được bấm trúng cái nút vừa click
+    if (e.code === 'Space' && !driving() && e.target.closest?.('button')?.matches(':focus-visible')) return;
     e.preventDefault();
-    if (!e.repeat) { held.add(name); pressed.add(name); }
+    held.add(name); // phím giữ từ trước lúc sân hiện ra vẫn được tính
+    if (!e.repeat) pressed.add(name);
   }, { capture: true });
   addEventListener('keyup', (e) => {
     const name = CODES[e.code];
@@ -171,6 +182,11 @@ export function createRace({ send, toast, buzz, sound, view, onChange }) {
   addEventListener('blur', release);
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
   canvas.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') { mouse = { x: e.clientX, y: e.clientY }; mouseAt = performance.now(); } });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !driving()) return;
+    mouse = { x: e.clientX, y: e.clientY }; mouseAt = performance.now();
+    pressed.add('use');
+  });
   addEventListener('resize', () => { if (visible) draw.resize(); });
 
   function padMove(e) {
@@ -201,7 +217,8 @@ export function createRace({ send, toast, buzz, sound, view, onChange }) {
 
   const paintMute = () => { mute.textContent = sound.enabled ? '🔊' : '🔇'; mute.setAttribute('aria-label', sound.enabled ? 'Tắt tiếng' : 'Bật tiếng'); };
   mute.onclick = () => { sound.toggle(); paintMute(); mute.blur(); };
-  leaveBtn.onclick = () => {
+  leaveBtn.onclick = (e) => {
+    if (e.detail) leaveBtn.blur(); // bấm bằng chuột thì trả bàn phím lại cho nhân vật
     if (!leaveBtn.dataset.sure) { leaveBtn.dataset.sure = '1'; leaveBtn.textContent = 'Bấm lần nữa để rời'; setTimeout(() => { delete leaveBtn.dataset.sure; leaveBtn.textContent = 'Rời bàn'; }, 3000); return; }
     delete leaveBtn.dataset.sure; leaveBtn.textContent = 'Rời bàn';
     document.getElementById('leaveBtn').click();
@@ -303,7 +320,15 @@ export function createRace({ send, toast, buzz, sound, view, onChange }) {
   }
 
   function tickInput() {
-    const k = keys(), s = ++seq;
+    let k = keys() & ~KEY.jump;
+    if (pressed.has('jump')) wantJump = JUMP_BUFFER;
+    if (wantJump > 0) {
+      wantJump--;
+      if (pred.z <= 0 && !pred.fall && !pred.stun && !pred.slip) { wantJump = 0; jumpTicks = 3; }
+    }
+    // gửi bấm, nhả, bấm: máy chủ lỡ tin đầu hay còn chậm chân thì lần sau vẫn ăn, ăn rồi thì lần sau vô hại
+    if (jumpTicks > 0 && jumpTicks-- !== 2) k |= KEY.jump;
+    const s = ++seq;
     send({ t: 'ri', s, k, a: aim() });
     pressed.clear();
     pending.push({ s, k });
@@ -453,7 +478,7 @@ export function createRace({ send, toast, buzz, sound, view, onChange }) {
       shout(count ? String(count) : 'CHẠY!', 300);
     }
     if (shownBig && now > bigUntil) { shownBig = big.textContent = ''; }
-    help.hidden = !inRace() || n > 60 || state.phase === 'result' || root.classList.contains('touch');
+    help.hidden = !inRace() || state.phase === 'result' || root.classList.contains('touch'); // nằm góc dưới suốt ván, không che đường
 
     for (const b of ranking) {
       let dot = dots.get(b.id);
@@ -531,7 +556,14 @@ export function createRace({ send, toast, buzz, sound, view, onChange }) {
     const target = self && !(self.flags & 32) ? self : ranking.find((b) => !(b.flags & (32 | 64))) ?? self ?? ranking[0];
     if (target && !(target.flags & 1)) { draw.follow(target.x, target.y, dt, fresh); fresh = false; }
 
+    // đang cầm bom thì vẽ sẵn chỗ bom sẽ rơi: theo chuột, không rê thì theo hướng mặt
+    let drop = null;
+    if (driving() && self && state.phase === 'racing' && me.items[0] === 'bomb' && !(self.flags & 32)) {
+      const a = aim() ?? self.face;
+      drop = [self.x + Math.cos(a) * BOMB_THROW, self.y + Math.sin(a) * BOMB_THROW, BOMB_RADIUS];
+    }
     draw.frame({
+      aim: drop,
       map: latest.map, tick: worldN, bodies: list, boxes: latest.boxes, traps: latest.traps, bombs: latest.bombs,
       tiles: driving() ? sim.tiles : latest.tiles, passed: self?.cp ?? 0, clock: time0,
     }, dt);

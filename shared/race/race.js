@@ -24,7 +24,8 @@ export const COUNTDOWN_TICKS = 5 * TICKS_PER_SECOND;
 export const ITEMS = /** @type {Item[]} */ (['banana', 'bomb', 'slime', 'boost']);
 export const MAX_ITEMS = 2;
 export const USE_COOLDOWN = 16;
-const BOX_BACK = 100, BOMB_FUSE = 14, BOMB_THROW = 5, BOMB_RADIUS = 2.6, SLIME_TICKS = 120, BANANA_TICKS = 600;
+export const BOMB_THROW = 5, BOMB_RADIUS = 2.6; // máy khách dùng để vẽ vòng điểm rơi
+const BOX_BACK = 100, BOMB_FUSE = 14, SLIME_TICKS = 120, BANANA_TICKS = 600;
 const MAX_TRAPS = 24;
 const POINTS = [100, 80, 65];
 /** Vận may theo thứ hạng: người tụt lại dễ được đồ đuổi kịp, người dẫn chủ yếu được bẫy. */

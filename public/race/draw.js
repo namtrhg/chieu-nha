@@ -11,7 +11,7 @@ import { backdrop, bumper, drop, prop, roller, scenery, themeOf, weather } from 
  * }} Body
  * @typedef {{
  *   map: Track, tick: number, bodies: Body[], boxes: string, traps: [number, string, number, number, number][],
- *   tiles: Map<number, number>, bombs: [number, number, number, number, number, number, number][], passed: number, clock: number
+ *   tiles: Map<number, number>, bombs: [number, number, number, number, number, number, number][], passed: number, clock: number, aim?: number[] | null
  * }} Scene
  */
 
@@ -522,6 +522,17 @@ export function createDraw(canvas) {
     g.fillStyle = INK; g.fillText(text, X, y - 7);
   }
 
+  /** Vòng ngắm bom: chỗ rơi và tầm nổ. @param {number[]} aim @param {number} clock */
+  function sight([x, y, r], clock) {
+    screen();
+    const [X, Y] = toScreen(x, y);
+    g.setLineDash([9, 7]); g.lineDashOffset = -clock * 30;
+    ring(X, Y, r * s, INK, 5);
+    ring(X, Y, r * s, '#ffe135', 2.5);
+    g.setLineDash([]);
+    disc(X, Y, 6, INK); disc(X, Y, 3.5, '#ffe135');
+  }
+
   /** Vật cản lơ lửng: thanh quay, gạch, bom. Vẽ sau người. */
   function overhead(/** @type {Scene} */ scene) {
     const v = view(), down = turned ? [-.45, 0] : [0, .45], map = scene.map, theme = themeOf(map.id);
@@ -651,6 +662,7 @@ export function createDraw(canvas) {
       surroundings(scene);
       floors(scene);
       things(scene);
+      if (scene.aim) sight(scene.aim, scene.clock);
       crowd(scene);
       overhead(scene);
       screen();
