@@ -5,21 +5,23 @@ export const WIDTH = 14; // bề rộng mặt đường
 export const HALF = WIDTH / 2;
 export const KERB = 1.5; // bề rộng gờ sơn đỏ trắng ở khúc cua
 export const LAPS = 3;
-export const GRIP = 1.75;       // hệ số bám của lốp trên nhựa
-export const DOWNFORCE = .0027; // lực ép khí động, tính ra gia tốc trên mỗi (m/s)²
-export const G = 9.81;
+const TURN = 1.35;  // rad/s: xe ôm cua thường (không drift) quay được chừng này
+const BRAKING = 40; // m/s²: phanh dè dặt, để máy đua và trợ phanh phanh sớm một chút
+export const BOX_LANES = [-4.5, -1.5, 1.5, 4.5]; // mỗi hàng hộp quà có bốn hộp
 const STEP = 2; // khoảng cách giữa hai điểm lấy mẫu
 
 export const CIRCUITS = {
   vinh: {
     name: 'Vịnh Xanh', blurb: 'Ven biển, đoạn thẳng dài, cua kẹp tóc cuối đường.', sky: 'noon',
     points: [[-190, 0], [-30, 0], [130, 0], [250, 4], [318, 36], [322, 100], [272, 134], [204, 142], [170, 190], [196, 246], [240, 300], [214, 358], [132, 374], [60, 348], [14, 292], [-52, 262], [-126, 280], [-192, 336], [-276, 362], [-346, 334], [-358, 264], [-306, 222], [-238, 196], [-236, 140], [-300, 112], [-356, 74], [-346, 20], [-284, 1]],
-    straights: [[.945, .2], [.45, .5]], // đoạn cánh khí động được mở, theo tỉ lệ vòng
+    pads: [[.07, 0], [.3, -3], [.47, 3], [.74, 0]], // vạch tăng tốc: [tỉ lệ vòng, lệch ngang]
+    boxes: [.15, .39, .62, .86], // hàng hộp quà, theo tỉ lệ vòng
   },
   doi: {
     name: 'Đồi Cà Phê', blurb: 'Nắng chiều trên cao nguyên, cua nối cua, ít chỗ thở.', sky: 'dusk',
     points: [[-160, 0], [0, 0], [160, 0], [268, -2], [336, -38], [352, -110], [310, -162], [236, -164], [170, -146], [118, -176], [124, -236], [160, -292], [128, -346], [52, -356], [-14, -316], [-40, -248], [-96, -220], [-160, -240], [-218, -292], [-296, -312], [-360, -268], [-366, -190], [-326, -142], [-294, -100], [-314, -50], [-292, -10], [-240, 2]],
-    straights: [[.95, .19]],
+    pads: [[.08, 0], [.33, 3], [.55, -3], [.8, 0]],
+    boxes: [.16, .41, .66, .9],
   },
 };
 export const CIRCUIT_IDS = Object.keys(CIRCUITS);
@@ -68,8 +70,7 @@ const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Tốc độ lớn nhất qua được khúc cua độ cong k (1/m). */
 export function cornerSpeed(k) {
-  const spare = Math.abs(k) - GRIP * DOWNFORCE * .92;
-  return spare <= 1e-5 ? 100 : Math.min(100, Math.sqrt(GRIP * G * .92 / spare));
+  return Math.min(100, TURN / Math.max(1e-6, Math.abs(k)));
 }
 
 function build(id) {
@@ -145,11 +146,13 @@ function build(id) {
   // lùi ngược lại để biết phải bắt đầu phanh từ đâu
   for (let round = 0; round < 2; round++) {
     for (let i = n - 1; i >= 0; i--) {
-      const next = at(i + 1).speed, brake = 1.15 * (G + DOWNFORCE * next * next);
-      samples[i].speed = Math.min(samples[i].speed, Math.sqrt(next * next + 2 * brake * ds));
+      const next = at(i + 1).speed;
+      samples[i].speed = Math.min(samples[i].speed, Math.sqrt(next * next + 2 * BRAKING * ds));
     }
   }
-  return { id, ...def, samples, length, ds, n };
+  const pads = def.pads.map(([f, d]) => ({ s: f * length, d }));
+  const boxes = def.boxes.flatMap((f) => BOX_LANES.map((d) => ({ s: f * length, d })));
+  return { id, ...def, samples, length, ds, n, pads, boxes };
 }
 
 const cache = new Map();
@@ -182,9 +185,3 @@ export function pointAt(track, s, d = 0) {
   const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
   return { x: x + a.nx * d, y: y + a.ny * d, h: a.h, i };
 }
-
-/** s có nằm trên đoạn thẳng được mở cánh không (đoạn có thể vắt qua vạch đích). */
-export const onStraight = (track, s) => track.straights.some(([a, b]) => {
-  const f = s / track.length;
-  return a < b ? f >= a && f <= b : f >= a || f <= b;
-});

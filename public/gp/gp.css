@@ -52,6 +52,7 @@
 .gfeed p { margin: 0; padding: 3px 10px; font-size: 13px; text-align: right; background: #0a0e16c8; border-right: 3px solid #ffffff66; border-radius: 5px; animation: gslide .25s ease-out; }
 .gfeed p.me { border-right-color: #e10600; font-weight: 700; }
 .gfeed p.fastest { border-right-color: #c77dff; }
+.gfeed p.hit, .gfeed p.block { border-right-color: #ffd23a; }
 .gtower li.up b { background: #2dff7a; }
 .gtower li.down b { background: #ff8a92; }
 .gtower li.purple b { background: #9b3df0; color: #fff; }
@@ -65,27 +66,34 @@
 .gmap circle { stroke: #05070c; stroke-width: 1.2; }
 .gmap circle.me { stroke: #fff; stroke-width: 2; }
 
-.gdash { position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: 270px; display: grid; grid-template-columns: 62px 1fr 34px; grid-template-areas: 'leds leds leds' 'gear read bars' 'tags tags tags'; align-items: center; gap: 4px 8px; padding: 7px 12px 8px; background: linear-gradient(#141a26e6, #070a10f0); border: 1px solid #ffffff2b; border-radius: 30px 30px 14px 14px; pointer-events: none; box-shadow: 0 8px 24px #0008; }
-.gleds { grid-area: leds; display: flex; justify-content: center; gap: 3px; }
-.gleds i { width: 11px; height: 7px; border-radius: 2px; background: #ffffff1f; }
-.gleds i.on { background: #2dff7a; box-shadow: 0 0 6px #2dff7a; }
-.gleds i:nth-child(n+6).on { background: #ff3040; box-shadow: 0 0 6px #ff3040; }
-.gleds i:nth-child(n+11).on { background: #7a8bff; box-shadow: 0 0 6px #7a8bff; }
-.gleds.shift i { animation: gblink .12s steps(2, start) infinite; }
-@keyframes gblink { to { opacity: .2; } }
-.ggear { grid-area: gear; font: 700 52px/1 var(--display); font-style: normal; text-align: center; color: #ffd23a; }
+.gdash { position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: 270px; display: grid; grid-template-columns: 62px 1fr 62px; grid-template-areas: 'nitro nitro nitro' 'slot read meter' 'tags tags tags'; align-items: center; gap: 5px 8px; padding: 8px 12px; background: linear-gradient(#141a26e6, #070a10f0); border: 1px solid #ffffff2b; border-radius: 30px 30px 14px 14px; pointer-events: none; box-shadow: 0 8px 24px #0008; }
+/* thanh nitro: cam khi đang đầy dần, xanh lửa khi đang đốt */
+.gnitro { grid-area: nitro; display: flex; justify-content: center; gap: 3px; }
+.gnitro i { width: 12px; height: 9px; border-radius: 2px; background: #ffffff1f; transform: skewX(-18deg); }
+.gnitro i.on { background: #ffb31a; box-shadow: 0 0 6px #ff8a00; }
+.gnitro.burn i.on { background: #6fe4ff; box-shadow: 0 0 8px #1fb6ff; }
+/* ô đồ: trống thì mờ, có đồ thì sáng vàng */
+.gslot { grid-area: slot; display: grid; justify-items: center; align-content: center; width: 62px; height: 62px; border-radius: 14px; border: 2px solid #ffffff2b; background: #00000066; }
+.gslot b { font: 700 30px/1.15 var(--body); color: #ffffff40; }
+.gslot small { max-width: 58px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 8.5px; letter-spacing: -.02em; color: #8f9bb0; }
+.gslot.full { border-color: #ffd23a; background: #3a2c00cc; }
+.gslot.full b { color: #fff; }
+.gslot.full small { color: #ffe9a0; }
+.gslot.pop { animation: gpop .4s cubic-bezier(.2, 2.2, .4, 1); }
 .gread { grid-area: read; display: grid; justify-items: center; }
-.gspeed { font: 700 44px/1 var(--display); }
+.gspeed { font: italic 700 46px/1 var(--display); }
 .gread small { font-size: 10px; letter-spacing: .14em; color: #8f9bb0; }
-.gbars { grid-area: bars; display: flex; justify-content: flex-end; gap: 4px; height: 52px; }
-.gbars u { position: relative; width: 7px; border-radius: 3px; background: #ffffff1a; overflow: hidden; }
-.gbars u::after { content: ''; position: absolute; inset: auto 0 0; height: calc(var(--v, 0) * 100%); background: #2dff7a; transition: height .08s; }
-.gbars .brake::after { background: #ff3040; }
-.gbars .bat::after { background: #ffd23a; }
-.gtags { grid-area: tags; display: flex; justify-content: center; gap: 6px; }
-.gtags em { font: 700 11px/18px var(--display); font-style: normal; padding: 0 9px; border-radius: 4px; border: 1px solid #ffffff30; color: #ffffff55; }
-.gtags em.ready { border-color: #2dff7a; color: #2dff7a; animation: gblink .5s steps(2, start) infinite; }
+/* cột nạp drift: đầy tới vạch nào thì buông ra được cú bứt cỡ đó */
+.gmeter { grid-area: meter; justify-self: center; position: relative; width: 14px; height: 56px; border-radius: 7px; background: #ffffff1a; overflow: hidden; }
+.gmeter::after { content: ''; position: absolute; left: 0; right: 0; bottom: 43%; height: 2px; background: #ffffff70; }
+.gmeter u { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--v, 0) * 100%); background: #ffffffb0; }
+.gmeter.lv1 u { background: #35b6ff; }
+.gmeter.lv2 u { background: #ff8a1f; }
+.gtags { grid-area: tags; display: flex; justify-content: center; gap: 5px; }
+.gtags em { font: 700 10px/17px var(--display); font-style: normal; padding: 0 7px; border-radius: 4px; border: 1px solid #ffffff30; color: #ffffff55; white-space: nowrap; }
 .gtags em.on { background: #2dff7a; border-color: #2dff7a; color: #04140a; }
+.gtags em.lv1.on { background: #35b6ff; border-color: #35b6ff; color: #03121f; }
+.gtags em.lv2.on { background: #ff8a1f; border-color: #ff8a1f; color: #1d0c00; }
 
 /* sát trước xe và sát sau xe: treo ngay trên mặt đồng hồ tốc độ */
 .gbattle { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; align-items: center; gap: 3px; }
@@ -145,16 +153,21 @@
 #gp .gpad.brake, #gp .gpad.gas { height: 78px; background: #b3121bd0; }
 #gp .gpad.gas { background: #0c8f4ad0; }
 #gp .gpad.boost { background: #b9820ed0; }
-#gp .gpad.overtake { background: #6b2fd0d0; opacity: .5; }
-#gp .gpad.overtake.ready, #gp .gpad.overtake.on { opacity: 1; }
-#gp .gpad.overtake.ready { border-color: #2dff7a; animation: gglow .6s ease-in-out infinite alternate; }
-#gp .gpad.overtake.on { background: #2dff7a; border-color: #2dff7a; color: #04140a; }
-@keyframes gglow { to { box-shadow: 0 0 16px #2dff7a; } }
-.gpads .overtake { grid-area: 1 / 1; }
+#gp .gpad.boost.empty { opacity: .45; }
+#gp .gpad.drift { height: 78px; background: #1668c4d0; }
+#gp .gpad.drift.lv1 { background: #35b6ff; border-color: #fff; color: #03121f; }
+#gp .gpad.drift.lv2 { background: #ff8a1f; border-color: #fff; color: #1d0c00; }
+#gp .gpad.item { background: #6b2fd0d0; }
+#gp .gpad.item.ready { font-size: 30px; border-color: #ffd23a; animation: gglow .6s ease-in-out infinite alternate; }
+@keyframes gglow { to { box-shadow: 0 0 16px #ffd23a; } }
+.gpads .item { grid-area: 1 / 1; }
 .gpads .boost { grid-area: 1 / 2; }
 .gpads .brake { grid-area: 2 / 1; }
-.gpads .gas { grid-area: 2 / 2; }
-#gp .gpads:has(.gas[hidden]) .brake { grid-area: 2 / 1 / auto / 3; }
+.gpads .drift { grid-area: 2 / 2; }
+/* tắt tự ga thì bàn đạp ga chiếm nguyên hàng dưới, dưới ngón cái */
+.gpads .gas { grid-area: 3 / 1 / auto / 3; }
+#gp .gpad.gas { height: 62px; }
+@media (min-height: 481px) { #gp.touch:has(.gas:not([hidden])) .gdash { bottom: 228px; } #gp.touch:has(.gas:not([hidden])) .gintro, #gp.touch:has(.gas:not([hidden])) .gcoach { bottom: 340px; } }
 /* đặt lại xe chỉ có khi tắt trợ lái: nằm nổi phía trên cột phải để khỏi chạm bảng số */
 #gp .gpad.reset { position: absolute; right: 0; bottom: calc(100% + 8px); width: 74px; }
 #gp .gpad:active { filter: brightness(1.5); }
@@ -191,6 +204,10 @@
 /* điện thoại nằm ngang: thấp nên bảng số nằm lọt giữa tay lái và bàn đạp */
 @media (max-height: 480px) {
   #gp.touch .gdash { bottom: 6px; transform: translateX(-50%) scale(.7); }
+  /* thấp quá: thu nút lại để hàng trên không đè tin chạy, kể cả khi có thêm bàn đạp ga */
+  #gp .gpad.item, #gp .gpad.boost { height: 44px; }
+  #gp .gpad.brake, #gp .gpad.drift { height: 58px; }
+  #gp .gpad.gas { height: 46px; }
   .gtower { top: 58px; }
   .gtiming { padding: 2px 10px 4px; }
   .gpos b { font-size: 26px; }
@@ -249,4 +266,4 @@
 .rlobby .rmap svg path { fill: none; stroke: #fff; stroke-width: 3; stroke-linejoin: round; }
 @media (max-height: 480px) { .rlobby .rmap svg { height: 22px; } }
 
-@media (prefers-reduced-motion: reduce) { .gbig.pop, .gcard, .gfeed p, .gleds.shift i, .gtags em.ready, .gpos b, #gp .gpad.overtake.ready { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .gbig.pop, .gcard, .gfeed p, .gslot.pop, .gpos b, #gp .gpad.item.ready { animation: none; } }

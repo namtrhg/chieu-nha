@@ -1,6 +1,7 @@
 // Phần máy khách của Đua Công Thức: nhận phím, đoán trước xe mình bằng đúng vật lý của máy chủ, tính trước xe người khác, vẽ HUD và bảng kết quả.
 // Máy chủ quyết mọi thứ. Ở đây đoán sai thì ảnh chụp kế tiếp kéo về cho đúng.
-import { KEY, MAX_RPM, TICK, rpmOf, step } from '/shared/gp/car.js';
+import { DRIFT_LEVELS, KEY, TICK, driftLevel, step } from '/shared/gp/car.js';
+import { ITEMS } from '/shared/gp/items.js';
 import { CIRCUITS, CIRCUIT_IDS, LAPS, locate, pointAt, trackById } from '/shared/gp/track.js';
 import { GP_TICKS } from '/shared/gp/race.js';
 import { EMOTES } from '/shared/fun.js';
@@ -14,7 +15,7 @@ const STEP = TICK * 1000;
 const PHASES = ['countdown', 'racing', 'finished', 'result'];
 const CODES = {
   KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  Space: 'boost', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'overtake', KeyR: 'reset',
+  Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'item', KeyR: 'reset',
 };
 const TAUNTS = [['leu', '😝'], ['mua', '💃'], ['khoc', '😭'], ['lay', '🙏'], ['vo', '👏']];
 /** Câu bình luận theo mức đùa của bàn (0 lịch sự, 1 vui, 2 cà khịa). {a} người chịu trận, {b} người kia. */
@@ -23,7 +24,13 @@ const LINES = {
   wall: [['{a} chạm rào'], ['{a} hôn rào!', '{a} thử độ bền của rào'], ['{a} tưởng rào là đường', '{a} phá của, rào mới sơn']],
   fastest: [['{a} chạy vòng nhanh nhất'], ['🟣 {a} chạy vòng nhanh nhất!'], ['🟣 {a} đạp lút ga, vòng nhanh nhất!']],
   finish: [['{a} về đích hạng {b}'], ['🏁 {a} về đích hạng {b}'], ['🏁 {a} lết về hạng {b}']],
+  'hit:dep': [['{a} trúng dép của {b}'], ['🩴 {a} ăn nguyên chiếc dép của {b}', '🩴 {b} ném dép trúng phóc {a}'], ['🩴 {b} dạy {a} một bài bằng dép', '🩴 {a} bị {b} phang dép, khỏi cãi']],
+  'hit:dua': [['{a} giẫm vỏ dưa của {b}'], ['🍉 {a} trượt vỏ dưa của {b}', '🍉 {a} xoay mòng mòng nhờ {b}'], ['🍉 {a} đi đua hay đi ăn dưa? Cảm ơn {b}']],
+  'hit:loa': [['{a} bị loa phường làm chậm'], ['📢 {a} đứng hình nghe loa phường của {b}'], ['📢 {b} phát loa, {a} phải ngồi nghe']],
+  block: [['{a} đỡ được một đòn'], ['⛑️ {a} có nón, miễn nhiễm!'], ['⛑️ {a} đội nón đúng quy định, đòn nào cũng đỡ']],
 };
+/** Tiếng kêu khi dùng đồ. */
+const USE_SOUND = { ot: 'whoosh', dep: 'whoosh', dua: 'squeak', non: 'boing', loa: 'horn' };
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -50,7 +57,7 @@ function svg(tag, attrs) {
 /** Thẻ chọn đường và danh sách người trong sảnh chờ. */
 export function lobbyBox(list, { choice = 'random', host = false, onPick = () => {} } = {}) {
   const box = el('div', 'rlobby globby'), title = el('div', 'rtitle'), maps = el('div', 'rmaps'), row = el('div'), ul = el('ul');
-  title.append(el('b', '', 'ĐUA CÔNG THỨC'), el('small', '', `${LAPS} vòng · tắt đèn là chạy`));
+  title.append(el('b', '', 'ĐUA CÔNG THỨC'), el('small', '', `${LAPS} vòng · drift, nitro, ném dép`));
   for (const id of ['random', ...CIRCUIT_IDS]) {
     const b = el('button', `rmap ${id}${id === choice ? ' on' : ''}`);
     b.type = 'button';
@@ -99,16 +106,17 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   corner.hidden = true;
   const battle = el('div', 'gbattle'), chasing = el('span', 'front'), chased = el('span', 'rear');
   battle.append(chasing, chased);
-  const dash = el('div', 'gdash'), leds = el('div', 'gleds'), speed = el('b', 'gspeed'), gearText = el('i', 'ggear'), bars = el('div', 'gbars');
-  const gasBar = el('u', 'gas'), brakeBar = el('u', 'brake'), batBar = el('u', 'bat'), aeroTag = el('em', '', 'CÁNH'), ovtTag = el('em', '', 'VƯỢT'), ersTag = el('em', '', 'ERS'), assistTag = el('em', '', 'TRỢ PHANH');
-  for (let i = 0; i < 15; i++) leds.append(el('i'));
-  bars.append(gasBar, brakeBar, batBar);
+  const dash = el('div', 'gdash'), gauge = el('div', 'gnitro'), speed = el('b', 'gspeed'), slot = el('div', 'gslot'), slotIcon = el('b'), slotName = el('small');
+  const meter = el('div', 'gmeter'), meterFill = el('u'), driftTag = el('em', '', 'DRIFT'), nitroTag = el('em', '', 'NITRO'), towTag = el('em', '', 'NÚP GIÓ'), assistTag = el('em', '', 'TRỢ PHANH');
+  for (let i = 0; i < 15; i++) gauge.append(el('i'));
+  slot.append(slotIcon, slotName);
+  meter.append(meterFill);
   const tags = el('div', 'gtags');
-  tags.append(aeroTag, ovtTag, ersTag, assistTag);
+  tags.append(driftTag, nitroTag, towTag, assistTag);
   const readout = el('div', 'gread');
   const kmh = el('small', '', 'km/h');
   readout.append(speed, kmh);
-  dash.append(battle, leds, gearText, readout, bars, tags);
+  dash.append(battle, gauge, slot, readout, meter, tags);
   const map = svg('svg', { viewBox: '0 0 160 130', class: 'gmap', 'aria-hidden': 'true' });
   const lights = el('div', 'glights'), big = el('div', 'gbig'), intro = el('div', 'gintro'), help = el('div', 'ghelp'), result = el('div', 'gresult');
   for (let i = 0; i < 5; i++) { const column = el('i'); column.append(el('b'), el('b')); lights.append(column); }
@@ -232,7 +240,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   wheel.addEventListener('pointerup', wheelOff);
   wheel.addEventListener('pointercancel', wheelOff);
   const pedals = {};
-  for (const [name, text] of [['reset', '↺'], ['overtake', 'VƯỢT'], ['boost', 'ERS'], ['brake', 'PHANH'], ['gas', 'GA']]) {
+  for (const [name, text] of [['reset', '↺'], ['item', 'ĐỒ'], ['boost', 'NITRO'], ['brake', 'PHANH'], ['drift', 'DRIFT'], ['gas', 'GA']]) {
     const b = pedals[name] = el('button', `gpad ${name}`, text);
     b.type = 'button';
     const off = () => touching.delete(name);
@@ -249,7 +257,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     if (!pad) { padA = null; padBits = 0; return; }
     const down = (i) => pad.buttons[i]?.value > .15, x = pad.axes[0] ?? 0;
     padA = Math.abs(x) > .1 ? clamp((x - Math.sign(x) * .1) / .85) : padA === null ? null : 0;
-    padBits = (down(7) ? KEY.gas : 0) | (down(6) ? KEY.brake : 0) | (down(0) ? KEY.boost : 0) | (down(2) ? KEY.overtake : 0) | (down(1) ? KEY.reset : 0);
+    padBits = (down(7) ? KEY.gas : 0) | (down(6) ? KEY.brake : 0) | (down(0) ? KEY.boost : 0) | (down(2) || down(5) ? KEY.drift : 0) | (down(1) || down(4) ? KEY.item : 0) | (down(8) ? KEY.reset : 0);
     if (down(3) && !padWas[3]) nextCam();
     padWas = [false, false, false, down(3)];
   }
@@ -269,6 +277,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       const help = pilot.drive(track, pred, a ?? (k & KEY.right ? 1 : 0) - (k & KEY.left ? 1 : 0), latest.n > 0);
       a = help.a;
       if (help.reset) k |= KEY.reset;
+      if (help.ease) k &= ~KEY.drift; // hết cua thì nhả giùm cho khỏi đâm vào trong
     }
     if (steerOn || assist) k = brakeHelp(track, pred, k, steerOn);
     if (a !== null) a = Math.round(a * 100) / 100;
@@ -277,8 +286,10 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     pending.push({ s, k, a });
     if (pending.length > 20) pending.shift();
     prev = { x: pred.x, y: pred.y, h: pred.h };
-    for (const event of step(pred, { k, a }, track, { live: latest.n + pending.length > 0, ovt: me.ovt, tow: me.tow })) {
+    for (const event of step(pred, { k, a }, track, { live: latest.n + pending.length > 0, tow: me.tow })) {
       if (event === 'wall') { world.impact(pred.x, pred.y, true, Math.min(1.2, .4 + pred.u / 60)); engine.hit(); buzz(70); }
+      else if (event === 'turbo') { sound.play('whoosh'); buzz(30); }
+      else if (event === 'pad') sound.play('jump');
       else if (event === 'reset') { pilot.reset(); error = { x: 0, y: 0, h: 0 }; prev = { x: pred.x, y: pred.y, h: pred.h }; }
     }
   }
@@ -341,15 +352,15 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   /** Câu mách theo đúng cách đang chơi. */
   function coachLine(touching) {
     const keep = touching ? 'Kéo cần' : 'Bấm ← →';
-    const fast = touching ? 'bấm ERS' : 'giữ Space';
-    if (steerOn) return `${autoGas ? 'Xe tự chạy, tự ôm cua' : 'Xe tự ôm cua'}. ${keep} để né, ${fast} để bứt tốc!`;
-    return `${keep} để lái, ${fast} để bứt tốc!`;
+    const drift = touching ? 'giữ DRIFT' : 'giữ Space', nitro = touching ? 'bấm NITRO' : 'giữ Shift';
+    if (steerOn) return `${autoGas ? 'Xe tự chạy, tự ôm cua' : 'Xe tự ôm cua'}. Vào cua ${drift}, đường thẳng ${nitro}!`;
+    return `${keep} để lái. Vào cua ${drift}, đường thẳng ${nitro}!`;
   }
   function paintHelp() {
     const rows = [
       autoGas ? [['S'], 'phanh'] : [['W', 'S'], 'ga, phanh'],
       [['←', '→'], steerOn ? 'né trái, phải' : 'lái'],
-      [['Space'], 'đẩy điện ERS'], [['E'], 'vượt, khi bám sát'], [['C'], 'đổi góc nhìn'], [['T'], 'trợ lái'], [['L'], 'đường chạy'],
+      [['Space'], 'drift khi ôm cua'], [['Shift'], 'nitro'], [['E'], 'dùng đồ'], [['C'], 'đổi góc nhìn'], [['T'], 'trợ lái'], [['L'], 'đường chạy'],
       ...(steerOn ? [] : [[['B'], 'trợ phanh'], [['R'], 'đặt lại xe']]),
     ];
     help.replaceChildren(...rows.map(([caps, text]) => {
@@ -424,7 +435,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       const old = before?.players.get(id);
       if (old && m.n > before.n) yaw.set(id, clamp(wrap(row[3] - old[3]) / ((m.n - before.n) * TICK), -1.6, 1.6));
     }
-    latest = { n: m.n, map: m.m, players, yaw };
+    latest = { n: m.n, map: m.m, players, yaw, boxes: m.bx, objects: m.o };
     latestAt = performance.now();
     me = m.me;
     if (me && !finished()) reconcile(m);
@@ -440,7 +451,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     let from = { x: car.x, y: car.y, h: car.h };
     pending.forEach((input, i) => {
       from = { x: car.x, y: car.y, h: car.h };
-      step(car, input, track, { live: m.n + 1 + i > 0, ovt: me.ovt, tow: me.tow });
+      step(car, input, track, { live: m.n + 1 + i > 0, tow: me.tow });
     });
     pred = car;
     if (!before) { prev = from; return; }
@@ -459,7 +470,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     while (feed.childElementCount > 3) feed.firstChild.remove();
     setTimeout(() => p.remove(), 3600);
   }
-  const comment = (kind, a, b) => line(pick(LINES[kind][state.spice] ?? LINES[kind][1]).replace('{a}', who(a)).replace('{b}', typeof b === 'number' && kind === 'finish' ? b : who(b)), a === state.me || b === state.me, kind);
+  const comment = (kind, a, b) => line(pick(LINES[kind][state.spice] ?? LINES[kind][1]).replace('{a}', who(a)).replace('{b}', kind === 'finish' ? b : b === a ? 'chính mình' : who(b)), a === state.me || (b === state.me && kind !== 'finish'), kind.split(':')[0]);
   function say(text, ms = 1100, flag = false) {
     bigUntil = performance.now() + ms;
     if (text === shownBig) return;
@@ -479,6 +490,26 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     } else if (type === 'wall') {
       if (id !== state.me) world.impact(x, y, false, .6);
       if (Math.random() < .5) comment('wall', id);
+    } else if (type === 'pickup') {
+      if (id !== state.me) return;
+      sound.play('pickup');
+      slot.classList.remove('pop');
+      void slot.offsetWidth;
+      slot.classList.add('pop');
+      say(`${ITEMS[other].icon} ${ITEMS[other].name}`, 900);
+    } else if (type === 'use') {
+      if (id === state.me || other === 'loa' || (dists.get(id) ?? 99) < 40) sound.play(USE_SOUND[other]);
+      if (other === 'loa') line(`📢 ${who(id)} bật loa phường!`, id === state.me);
+    } else if (type.startsWith('hit:')) {
+      const kind = type.slice(4), hitMe = id === state.me;
+      if (kind !== 'loa') world.impact(x, y, hitMe, .8);
+      if (hitMe || (dists.get(id) ?? 99) < 40) sound.play(kind === 'dep' ? 'slap' : kind === 'dua' ? 'slip' : 'zap');
+      if (hitMe) { buzz([80, 40, 80]); say(kind === 'dep' ? '🩴 ĂN DÉP!' : kind === 'dua' ? '🍉 TRƯỢT VỎ DƯA!' : '📢 BỊ LOA PHƯỜNG!', 1100); }
+      else if (other === state.me) say(`${ITEMS[kind].icon} TRÚNG ${who(id).toUpperCase()}!`, 900);
+      comment(type, id, other);
+    } else if (type === 'block') {
+      if (id === state.me || (dists.get(id) ?? 99) < 30) sound.play('boing');
+      comment('block', id);
     } else if (type === 'lap') {
       if (id !== state.me) return;
       sound.play('checkpoint');
@@ -518,7 +549,11 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     }
     const where = locate(track, now.x, now.y, now.i);
     now.i = where.i;
-    return { id, x: now.x, y: now.y, h: now.h, u, st: now.st, s: where.s, d: where.d, gear, lap, place, flags, brake: !!(flags & 1), boost: !!(flags & 2), aero: !!(flags & 4), off: !!(flags & 8), slide: !!(flags & 16), gas: !!(flags & 128) };
+    return {
+      id, x: now.x, y: now.y, h: now.h, u, st: now.st, s: where.s, d: where.d, gear, lap, place, flags,
+      brake: !!(flags & 1), boost: !!(flags & 2), shield: !!(flags & 4), off: !!(flags & 8), slide: !!(flags & 16), gas: !!(flags & 128),
+      spin: !!(flags & 256), slow: !!(flags & 512), level: flags & 2048 ? 2 : flags & 1024 ? 1 : 0,
+    };
   }
 
   function cars(dt) {
@@ -530,7 +565,8 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
         car = {
           id, x: prev.x + (pred.x - prev.x) * k + error.x, y: prev.y + (pred.y - prev.y) * k + error.y, h: prev.h + wrap(pred.h - prev.h) * k + error.h,
           u: pred.u, st: pred.st, s: pred.s, d: pred.d, gear: pred.gear, lap: row[7], place: row[10], flags: row[6],
-          brake: !!pred.brake, boost: pred.boost || pred.ovt, aero: pred.aero, off: pred.off > 1, slide: pred.slide > .35, gas: !!pred.gas,
+          brake: !!pred.brake, boost: pred.boost || pred.turbo > 0, shield: pred.shield > 0, off: pred.off > 1, slide: !!pred.slide, gas: !!pred.gas,
+          spin: pred.spin > 0, slow: pred.slow > 0, level: driftLevel(pred),
         };
         shown.set(id, { x: car.x, y: car.y, h: car.h, st: car.st, i: pred.i });
       } else car = ahead(id, renderN, dt);
@@ -547,24 +583,25 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   const order = (list) => [...list].sort((a, b) => (a.place || 99) - (b.place || 99) || gone(b) - gone(a));
 
   function paintDash(car, own) {
-    const rev = clamp((rpmOf(car.u, car.gear) - 4200) / (MAX_RPM - 4200), 0, 1);
-    const lit = Math.round(clamp((rev - .35) / .63, 0, 1) * 15);
-    [...leds.children].forEach((led, i) => led.classList.toggle('on', i < lit));
-    leds.classList.toggle('shift', rev > .97 && car.gear < 8);
+    const nitro = own ? own.nitro : 0;
+    const lit = Math.round(nitro * 15);
+    [...gauge.children].forEach((bar, i) => bar.classList.toggle('on', i < lit));
+    gauge.classList.toggle('burn', !!(own && own.boost));
+    gauge.style.visibility = own ? '' : 'hidden';
     speed.textContent = String(Math.round(Math.abs(car.u) * 3.6));
-    gearText.textContent = car.u < -.4 ? 'R' : String(car.gear);
-    gasBar.style.setProperty('--v', car.gas ? 1 : 0);
-    brakeBar.style.setProperty('--v', car.brake ? 1 : 0);
-    batBar.style.setProperty('--v', own ? own.bat : 0);
-    batBar.hidden = !own;
-    aeroTag.classList.toggle('on', !!car.aero);
-    const ready = !!(own && me?.ovt && !own.ovt);
-    ovtTag.textContent = ready && !root.classList.contains('touch') ? 'BẤM E: VƯỢT' : 'VƯỢT';
-    ovtTag.classList.toggle('ready', ready);
-    ovtTag.classList.toggle('on', !!own?.ovt);
-    pedals.overtake.classList.toggle('ready', ready);
-    pedals.overtake.classList.toggle('on', !!own?.ovt);
-    ersTag.classList.toggle('on', !!(own ?? car).boost);
+    const item = own ? me?.item : null;
+    slotIcon.textContent = item ? ITEMS[item].icon : '?';
+    slotName.textContent = item ? (root.classList.contains('touch') ? ITEMS[item].name : `E · ${ITEMS[item].name}`) : 'chưa có đồ';
+    slot.classList.toggle('full', !!item);
+    pedals.item.textContent = item ? ITEMS[item].icon : 'ĐỒ';
+    pedals.item.classList.toggle('ready', !!item);
+    const level = own ? driftLevel(own) : car.level ?? 0;
+    meterFill.style.setProperty('--v', own?.drift ? Math.min(1, own.charge / DRIFT_LEVELS[1]) : 0);
+    for (const e of [meter, driftTag, pedals.drift]) { e.classList.toggle('lv1', level === 1); e.classList.toggle('lv2', level === 2); }
+    driftTag.classList.toggle('on', !!own?.drift);
+    nitroTag.classList.toggle('on', !!car.boost);
+    pedals.boost.classList.toggle('empty', !!own && own.nitro < .03);
+    towTag.classList.toggle('on', !!(own && me?.tow > 0));
     assistTag.textContent = steerOn ? 'TRỢ LÁI' : 'TRỢ PHANH';
     assistTag.classList.toggle('on', !!(own && (steerOn || assist)));
   }
@@ -621,7 +658,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     chased.textContent = close(ranking[me_ + 1], -1);
   }
 
-  /** Cảnh báo giữa màn: ngược chiều, lạc khỏi đường, hay khúc cua sắp tới và lúc phải đạp phanh. */
+  /** Cảnh báo giữa màn: ngược chiều, lạc khỏi đường, hay cua gắt sắp tới (chỗ để drift). */
   function paintCorner(focus, own, n, now) {
     const racing = own && !focus.place && state.phase === 'racing' && n > 20;
     if (!racing || !focus.off) offSince = 0;
@@ -633,9 +670,12 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       else if (!steerOn && offSince && now - offSince > 1500) { icon = '↺'; text = root.classList.contains('touch') ? 'Bấm ↺ để về đường' : 'Bấm R để về đường'; }
       else if (guide && focus.u > 15) {
         const next = nextCorner(track, focus.s);
-        const hard = !steerOn && focus.u > track.samples[pointAt(track, focus.s + 6 + focus.u * .12).i].speed * 1.02 + 1.5;
-        if (next && next.dist < 180) { icon = next.right ? '↱' : '↰'; text = `${hard ? 'PHANH · ' : ''}${next.dist < 15 ? '' : `${Math.round(next.dist / 10) * 10} m · `}${next.kmh} km/h`; }
-        else if (hard) { icon = '▼'; text = 'PHANH'; }
+        // không trợ lái, không drift mà còn lao quá nhanh thì mới la phanh
+        const hard = !steerOn && !pred?.drift && focus.u > track.samples[pointAt(track, focus.s + 6 + focus.u * .12).i].speed * 1.3 + 1.5;
+        if (next && next.dist < 130 && !pred?.drift) {
+          icon = next.right ? '↱' : '↰';
+          text = next.dist > 25 ? `Cua gắt · ${Math.round(next.dist / 10) * 10} m` : hard ? 'PHANH · DRIFT!' : 'DRIFT!';
+        } else if (hard) { icon = '▼'; text = 'PHANH'; }
         cls = hard ? 'brake' : '';
       }
     }
@@ -728,6 +768,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     if (!latest) return;
     if (world.track?.id !== latest.map) {
       world.load(latest.map);
+      slot.classList.remove('pop');
       intro.children[1].textContent = CIRCUITS[latest.map].name;
       intro.children[2].textContent = CIRCUITS[latest.map].blurb;
     }
@@ -753,7 +794,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     const n = Math.floor(est);
     const camNow = state.phase === 'countdown' && n < -100 ? 'orbit' : self && !self.place ? cam : self && !done ? 'orbit' : spectate;
     const lit = state.phase === 'countdown' && n < 0 ? clamp(Math.floor((n + 100) / 18) + 1, 0, 5) : 0;
-    world.frame(dt, { cars: list, focus: focus.id, cam: camNow, lights: lit, guide: guide && focus === self && !self.place && state.phase !== 'result' });
+    world.frame(dt, { cars: list, focus: focus.id, cam: camNow, lights: lit, guide: guide && focus === self && !self.place && state.phase !== 'result', boxes: latest.boxes, objects: latest.objects });
 
     if (lit !== litBefore) {
       if (lit > litBefore) sound.play('beep');
@@ -798,9 +839,10 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       tr.append(el('td', '', String(row.rank)), el('td', '', row.name), el('td', '', gap), el('td', fastest ? 'purple' : '', row.best === null ? '–' : lapClock(row.best)), el('td', '', `+${row.points}`), el('td', '', String(row.total)));
       return tr;
     }));
-    const facts = el('ul'), { fastest, speed: top, hits } = r.records;
+    const facts = el('ul'), { fastest, speed: top, hits, zaps } = r.records;
     if (fastest) facts.append(el('li', '', `🟣 Vòng nhanh nhất: ${fastest.name}, ${lapClock(fastest.time)}`));
     if (top) facts.append(el('li', '', `🚀 Tốc độ cao nhất: ${top.name}, ${top.kmh} km/h`));
+    if (zaps) facts.append(el('li', '', `🩴 Chọc bạn giỏi nhất: ${zaps.name} (${zaps.count} lần)`));
     if (hits) facts.append(el('li', '', `💥 Thích hôn đuôi xe nhất: ${hits.name} (${hits.count} lần)`));
     const actions = el('div', 'gactions');
     const button = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; actions.append(b); };
