@@ -157,6 +157,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   const inRace = () => !!mine()?.inRound;
   const finished = () => !!(latest?.players.get(state?.me)?.[6] & 32);
   const driving = () => visible && inRace() && !!pred && !finished() && (state.phase === 'countdown' || state.phase === 'racing');
+  const impact = (x, y, mine, hard) => { world.impact(x, y, mine, hard); highlights.bump(x, y, hard); };
 
   // ---------- điều khiển ----------
   const held = new Set(), pressed = new Set(), touching = new Set();
@@ -281,18 +282,18 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     prev = { x: pred.x, y: pred.y, h: pred.h };
     const tricked = pred.trick, level = driftLevel(pred);
     for (const event of step(pred, { k, a }, track, { live, tow: me.tow })) {
-      if (event === 'wall') { world.impact(pred.x, pred.y, true, Math.min(1.2, .4 + pred.u / 60)); engine.hit(); buzz(70); }
+      if (event === 'wall') { impact(pred.x, pred.y, true, Math.min(1.2, .4 + pred.u / 60)); engine.hit(); buzz(70); }
       else if (event === 'turbo') { sound.play('whoosh'); buzz(30); if (level === 3) highlights.mark('drift', 55, 'Drift cấp 3'); }
       else if (event === 'pad') sound.play('whoosh');
       else if (event === 'hop') buzz(15);
       else if (event === 'jump') sound.play('jump');
       else if (event === 'land') sound.play('land');
       else if (event === 'trick') { sound.play('whoosh'); say('🤸 ĐÁP ĐẸP, BỨT!', 900); buzz(40); }
-      else if (event === 'rocket') { sound.play('whoosh'); say('🚀 XUẤT PHÁT TÊN LỬA!', 1300); buzz([30, 30, 60]); highlights.mark('rocket', 50, 'Xuất phát tên lửa', 250); }
+      else if (event === 'rocket') { sound.play('whoosh'); say('🚀 XUẤT PHÁT TÊN LỬA!', 1300); buzz([30, 30, 60]); highlights.mark('rocket', 50, 'Xuất phát tên lửa'); }
       else if (event === 'stall') { sound.play('fart'); say('💨 CHẾT MÁY!', 1100); }
       else if (event === 'reset') { error = { x: 0, y: 0, h: 0 }; prev = { x: pred.x, y: pred.y, h: pred.h }; }
     }
-    if (pred.trick && !tricked) { sound.play('boing'); say('🤸 LÀM TRÒ!', 600); highlights.mark('trick', 65, 'Làm trò trên không', 220); }
+    if (pred.trick && !tricked) { sound.play('boing'); say('🤸 LÀM TRÒ!', 600); highlights.mark('trick', 65, 'Làm trò trên không'); }
   }
 
   // ---------- hiện, ẩn ----------
@@ -474,12 +475,12 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   function happened([type, id, x, y, other]) {
     const mineToo = id === state.me || (type === 'crash' && other === state.me);
     if (type === 'crash') {
-      world.impact(x, y, mineToo, 1);
+      impact(x, y, mineToo, 1);
       if (mineToo) { engine.hit(); buzz(90); } else if ((dists.get(id) ?? 99) < 30) engine.hit();
       comment('crash', id, other);
       if (mineToo) highlights.mark('crash', 30, `Hôn đuôi ${who(id === state.me ? other : id)}`);
     } else if (type === 'wall') {
-      if (id !== state.me) world.impact(x, y, false, .6);
+      if (id !== state.me) impact(x, y, false, .6);
       if (Math.random() < .5) comment('wall', id);
     } else if (type === 'pickup') {
       if (id === state.me) sound.play('rattle'); // hộp quà đang quay, ra món gì thì ô đồ báo
@@ -493,7 +494,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       if (other === 'loa') line(`📢 ${who(id)} bật loa phường!`, id === state.me);
     } else if (type.startsWith('hit:')) {
       const kind = type.slice(4), hitMe = id === state.me;
-      if (kind !== 'loa') world.impact(x, y, hitMe, .8);
+      if (kind !== 'loa') impact(x, y, hitMe, .8);
       if (hitMe || (dists.get(id) ?? 99) < 40) sound.play({ dep: 'slap', dua: 'slip', cf: 'bonk' }[kind] ?? 'zap');
       if (hitMe) { buzz([80, 40, 80]); say({ dep: '🩴 ĂN DÉP!', dua: '🍉 TRƯỢT VỎ DƯA!', cf: '☕ BỊ HÚC VĂNG!' }[kind] ?? '📢 BỊ LOA PHƯỜNG!', 1100); }
       else if (other === state.me) say(`${ITEMS[kind].icon} TRÚNG ${who(id).toUpperCase()}!`, 900);
@@ -517,7 +518,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       comment('finish', id, Number(other));
       if (id === state.me) {
         finishedAt = performance.now();
-        highlights.mark('finish', 100, `🏁 Về đích P${other}`, 60);
+        highlights.mark('finish', 100, `🏁 Về đích P${other}`);
         release();
         say(`VỀ ĐÍCH · P${other}`, 3000, true);
         sound.play(Number(other) === 1 ? 'cheer' : 'win');
@@ -798,12 +799,12 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     const n = Math.floor(est);
     const camNow = state.phase === 'countdown' && n < -100 ? 'orbit' : self && !self.place ? cam : self && !done ? 'orbit' : spectate;
     const lit = state.phase === 'countdown' && n < 0 ? clamp(Math.floor((n + 100) / 18) + 1, 0, 5) : 0;
-    world.frame(dt, { cars: list, focus: focus.id, cam: camNow, lights: lit, guide: guide && focus === self && !self.place && state.phase !== 'result', boxes: latest.boxes, coins: latest.coins, objects: latest.objects });
-    // ngay sau khi vẽ thì mới đọc được hình; chỉ quay khi mình còn đang đua
-    highlights.capture(now, !!self && !self.place && (state.phase === 'countdown' || state.phase === 'racing'));
+    const view = { cars: list, focus: focus.id, cam: camNow, lights: lit, guide: guide && focus === self && !self.place && state.phase !== 'result', boxes: latest.boxes, coins: latest.coins, objects: latest.objects };
+    // chỉ ghi lại khi mình còn đang đua
+    highlights.frame(world, dt, view, !!self && !self.place && (state.phase === 'countdown' || state.phase === 'racing'));
     if (self && !self.place && state.phase === 'racing') {
       const rank = ranking.indexOf(self) + 1;
-      if (rank === 1 && rankWas > 1 && n > 100) highlights.mark('lead', 60, '🥇 Vượt lên dẫn đầu', 0);
+      if (rank === 1 && rankWas > 1 && n > 100) highlights.mark('lead', 60, '🥇 Vượt lên dẫn đầu');
       rankWas = rank;
     }
     pedals.gas.hidden = autoGas && !(state.phase === 'countdown' && n < 0); // tự ga vẫn phải có nút để canh xuất phát tên lửa

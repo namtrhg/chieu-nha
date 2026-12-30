@@ -1,6 +1,6 @@
 /* Đua Kart: sân 3D phủ kín màn, bảng số kiểu truyền hình đua xe nổi bên trên. */
 #gp { position: fixed; inset: 0; z-index: 4; background: #05070c; color: #fff; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
-#gp > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#gp > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; }
 #gp.over .gtower, #gp.over .gtiming, #gp.over .gfeed, #gp.over .gmap, #gp.over .gnames, #gp.over .ghelp, #gp.over .gcoach, #gp.over .glights, #gp.over .gcorner { visibility: hidden; }
 
 .gtower { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 8px; margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; width: 186px; pointer-events: none; font-size: 13px; }
@@ -248,7 +248,8 @@
 .gshots { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 12px; }
 .gshots figure { flex: 1 1 140px; max-width: 200px; min-width: 0; margin: 0; cursor: pointer; }
 .gshots figure.big { flex-basis: 100%; max-width: 400px; }
-.gshots img, .gshots video { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 8px; border: 1px solid #ffffff2b; }
+.gshots figure > div { display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 8px; border: 1px solid #ffffff2b; background: #ffffff0d; font-size: 22px; }
+.gshots img, .gshots video, .gshots canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
 .gshots figcaption { margin-top: 2px; text-align: center; font-size: 11px; color: #c3ccda; }
 .gcard table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .gcard th { color: #8f9bb0; font-weight: 500; text-align: left; font-size: 11px; }

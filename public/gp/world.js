@@ -241,13 +241,19 @@ export function createWorld(canvas, { low = false } = {}) {
     camYaw = null; lastFocus = null; lastMode = null; swoop = pull = lean = 0;
   }
 
+  let boxed = null; // cỡ cố định lúc diễn lại đoạn hay; null là theo màn hình
   function resize() {
-    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
-    renderer.setPixelRatio(ratio);
+    const [w, h] = boxed ?? [canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight], sharp = boxed ? 1 : ratio;
+    renderer.setPixelRatio(sharp);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    if (composer) { composer.setPixelRatio(ratio); composer.setSize(w, h); }
+    if (composer) { composer.setPixelRatio(sharp); composer.setSize(w, h); }
+  }
+  /** Vẽ vào khung nhỏ đúng cỡ này (để quay video), không tham số thì trở lại cả màn hình. */
+  function stage(w, h) {
+    boxed = w ? [w, h] : null;
+    resize();
   }
 
   const local = (s, x, z, y = 0) => { // điểm trên xe (dọc x, ngang z) ra toạ độ sân
@@ -443,6 +449,7 @@ export function createWorld(canvas, { low = false } = {}) {
     if (composer) { lens.uniforms.speed.value = speed; composer.render(dt); } else renderer.render(scene, camera);
 
     // máy yếu: hạ độ nét trước, rồi bỏ hậu kỳ
+    if (boxed) return;
     slowFrames = dt > .028 && dt < .2 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
     if (slowFrames > 90) {
       slowFrames = 0;
@@ -453,7 +460,7 @@ export function createWorld(canvas, { low = false } = {}) {
   }
 
   return {
-    load, frame, resize, reset, impact, project,
+    load, frame, resize, stage, reset, impact, project,
     get track() { return track; },
   };
 }
