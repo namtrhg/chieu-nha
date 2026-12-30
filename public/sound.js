@@ -15,9 +15,13 @@ export function setVolume(kind, v) {
   volume[kind] = v;
   localStorage.setItem(`${kind}Vol`, v);
   if (kind === 'fx') fx?.gain.setTargetAtTime(gainOf('fx'), ctx.currentTime, .03);
-  else if (musicOn) musicLevel(gainOf('music'));
+  else if (musicOn) musicLevel(musicGain());
 }
 export let enabled = localStorage.getItem('sound') !== 'off';
+/** Cho tiếng chạy liên tục (động cơ xe) cắm vào chung đường tiếng động; null khi trình duyệt chưa cho phát. */
+export const output = () => (ctx && ctx.state === 'running' ? { ctx, out: fx } : null);
+let muffled = false; // đang đua thì nhạc lùi lại cho nghe tiếng máy
+const musicGain = () => gainOf('music') * (muffled ? .15 : 1);
 export function toggle() {
   enabled = !enabled;
   localStorage.setItem('sound', enabled ? 'on' : 'off');
@@ -328,11 +332,11 @@ export function suspense(sec) {
   if (!musicOn) return;
   musicLevel(gainOf('music') * .12);
   clearTimeout(hushTimer);
-  hushTimer = setTimeout(() => musicLevel(musicOn ? gainOf('music') : 0), 1000 * (sec + 2.2));
+  hushTimer = setTimeout(() => musicLevel(musicOn ? musicGain() : 0), 1000 * (sec + 2.2));
 }
 function startMusic() {
   tuneGain = ctx.createGain();
-  tuneGain.gain.value = musicOn ? gainOf('music') : 0;
+  tuneGain.gain.value = musicOn ? musicGain() : 0;
   tuneGain.connect(out);
   tune = makeMusic(ctx, tuneGain);
   setInterval(() => { if (musicOn && enabled && !document.hidden && ctx.state === 'running') tune.fill(ctx.currentTime + .8, { hurry, calm }); }, 250);
@@ -340,8 +344,12 @@ function startMusic() {
 export function toggleMusic() {
   musicOn = !musicOn;
   localStorage.setItem('music', musicOn ? 'on' : 'off');
-  musicLevel(musicOn ? gainOf('music') : 0);
+  musicLevel(musicOn ? musicGain() : 0);
   return musicOn;
+}
+export function muffle(on) {
+  muffled = on;
+  if (musicOn) musicLevel(musicGain());
 }
 
 // ---------- MC: giọng tiếng Việt có sẵn trong máy ----------

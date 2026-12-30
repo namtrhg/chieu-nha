@@ -6,6 +6,9 @@ import { CELLS, GROUPS, TyPhu, botMove } from './shared/typhu.js';
 import { Race, COUNTDOWN_TICKS, RACE_TICKS } from './shared/race/race.js';
 import { botKeys, newBrain } from './shared/race/bot.js';
 import { MAPS, randomMap } from './shared/race/maps.js';
+import { GpRace, GP_COUNTDOWN, GP_TICKS } from './shared/gp/race.js';
+import { gpBotKeys, newDriver } from './shared/gp/bot.js';
+import { CIRCUITS, randomCircuit } from './shared/gp/track.js';
 import { CELL, EMOTES, GANG, HEAT, BRIBE, THUG, KICK_REACH, MASKS, PANDA, SEAT_R, SMOKE, SPICE, SPICE_START, TABLE_FAR, WALK_FAR, WALK_NEAR, ZAP_REACH, botLine, facesAt, kindly, mcLine, pandaHit, pandaResult, punished, seatAngle, smelly, throwsAt, walkAngle, penClamp, penPoint } from './shared/fun.js';
 
 const HISTORY = 200;
@@ -37,7 +40,13 @@ export const DEFAULT_TIMES = {
   emote: 2500, // mỗi người làm động tác cách nhau ít nhất chừng này
   face: 1500,  // bị ném tới tấp: giữ một mặt gấu trúc ít nhất chừng này cho kịp đọc
   tick: 50, countdown: COUNTDOWN_TICKS, raceTicks: RACE_TICKS, // Chaos Race: 20 tick mỗi giây
+  gpCountdown: GP_COUNTDOWN, gpTicks: GP_TICKS, // Đua Công Thức
   finished: 2500, podium: 30000, // đua xong: treo chữ HẾT GIỜ, rồi bảng kết quả chừng này
+};
+// Hai trò đua chạy chung một đường ống phòng; khác nhau ở luật, đường và máy đua
+const RACES = {
+  chaos: { make: (list, o) => new Race(list, o), maps: MAPS, pick: (id) => MAPS[id], random: randomMap, brain: newBrain, drive: botKeys, countdown: 'countdown', ticks: 'raceTicks' },
+  congthuc: { make: (list, o) => new GpRace(list, o), maps: CIRCUITS, pick: (id) => id, random: randomCircuit, brain: newDriver, drive: gpBotKeys, countdown: 'gpCountdown', ticks: 'gpTicks' },
 };
 const PHASE_TIME = { betting: 'bet', peek: 'peek', play: 'play', dealer: 'dealer', turn: 'turn', shake: 'shake', roll: 'turn', buy: 'turn', finished: 'finished', result: 'result' };
 const DEALT = ['peek', 'play', 'dealer', 'turn', 'shake', 'roll', 'buy'];
@@ -698,19 +707,21 @@ export class Room {
   /** Chủ bàn chọn đường đua cho ván sau. */
   setMap(id) {
     if (!this.rules.race || this.phase !== 'waiting' || id === this.mapChoice) return;
-    if (id !== 'random' && !(typeof id === 'string' && Object.hasOwn(MAPS, id))) return;
+    if (id !== 'random' && !(typeof id === 'string' && Object.hasOwn(RACES[this.game].maps, id))) return;
     this.mapChoice = id;
     this.broadcast();
   }
 
   startRace(ready) {
     for (const p of ready) Object.assign(p, { ready: false, hold: null, car: false, smoke: false, hands: [] });
-    const id = this.mapChoice === 'random' ? randomMap(this.lastMap) : this.mapChoice;
+    const kind = RACES[this.game];
+    const id = Object.hasOwn(kind.maps, this.mapChoice) ? this.mapChoice : kind.random(this.lastMap);
     this.lastMap = id;
-    const race = this.race = new Race(ready.map((p) => ({ id: p.id, name: p.name, look: p.look, bot: p.bot })), { countdown: this.times.countdown, ticks: this.times.raceTicks, map: MAPS[id] });
-    const brains = new Map(ready.filter((p) => p.bot).map((p) => [p.id, newBrain()]));
+    const countdown = this.times[kind.countdown], ticks = this.times[kind.ticks];
+    const race = this.race = kind.make(ready.map((p) => ({ id: p.id, name: p.name, look: p.look, bot: p.bot })), { countdown, ticks, map: kind.pick(id) });
+    const brains = new Map(ready.filter((p) => p.bot).map((p) => [p.id, kind.brain()]));
     this.setPhase('countdown');
-    this.clock(this.times.countdown * this.times.tick);
+    this.clock(countdown * this.times.tick);
     this.broadcast();
     this.sendRace();
 
@@ -724,9 +735,10 @@ export class Room {
   }
 
   raceTick(race, brains) {
+    const kind = RACES[this.game];
     for (const [id, brain] of brains) {
       const me = race.racers.get(id);
-      if (!me.left) race.input(id, { s: ++brain.seq, ...botKeys(race, me, brain) });
+      if (!me.left) race.input(id, { s: ++brain.seq, ...kind.drive(race, me, brain) });
     }
     const seen = race.events.length;
     race.tick();
@@ -738,7 +750,7 @@ export class Room {
     }
     if (this.phase === 'countdown' && race.n >= 0) {
       this.setPhase('racing');
-      this.clock(this.times.raceTicks * this.times.tick);
+      this.clock(this.times[kind.ticks] * this.times.tick);
       this.broadcast();
     }
     if (race.over) {
@@ -1172,7 +1184,7 @@ export class Room {
       stake: this.stake, nextStake: this.nextStake, spice: this.spice,
       tl: this.tl && this.viewTienLen(), dice: this.dice, mugs: this.mugs,
       cty: this.cty && { ...this.cty.view(), news: this.ctyNews },
-      spirit: this.spirit ?? null, race: this.raceResults, mapChoice: this.rules.race ? this.mapChoice : undefined,
+      spirit: this.spirit ?? null, race: this.raceResults, mapChoice: this.rules.race ? (Object.hasOwn(RACES[this.game].maps, this.mapChoice) ? this.mapChoice : 'random') : undefined,
       bankerId: this.bankerId, nextBankerId: this.phase === 'result' && this.rules.role ? this.nextBankerId : null,
       hostId: this.host?.id, me: me.id,
       players: this.players.map((p) => ({

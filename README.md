@@ -1,6 +1,6 @@
 # Xóm Quậy
 
-Sân chơi 3D nhiều người trên trình duyệt, ưu tiên điện thoại, trộn nhiều trò chứ không chỉ chơi bài: Chaos Race (đua vượt chướng ngại 2 đến 12 người), ném đồ và đi dạo quanh sân, bầu cua, cờ tỉ phú (tối đa 6 người), 3 cây, xì dách (đặt 1 đến 3 cửa), tiến lên miền Nam (tối đa 6 người một ván). Không cần đăng nhập. Tiền trong game chỉ là con số ghi vào sổ, không có giao dịch thật. Cần Node.js 18 trở lên.
+Sân chơi 3D nhiều người trên trình duyệt, ưu tiên điện thoại, trộn nhiều trò chứ không chỉ chơi bài: Đua Công Thức (xe đua 3D tự vẽ, 3 vòng), Chaos Race (đua vượt chướng ngại 2 đến 12 người), ném đồ và đi dạo quanh sân, bầu cua, cờ tỉ phú (tối đa 6 người), 3 cây, xì dách (đặt 1 đến 3 cửa), tiến lên miền Nam (tối đa 6 người một ván). Không cần đăng nhập. Tiền trong game chỉ là con số ghi vào sổ, không có giao dịch thật. Cần Node.js 18 trở lên.
 
     npm install
     npm start        # http://localhost:3300, đổi cổng: PORT=8080 npm start
@@ -12,6 +12,7 @@ Chơi cùng Wi-Fi: bấm nút "Mời" trong bàn để chép link có địa ch�
 - `shared/baucua.js`: luật bầu cua, đặt cửa, tính tiền, máy đặt
 - `shared/typhu.js`: luật cờ tỉ phú, 28 ô, lá bài, và cách máy đi (dùng trong test); `public/typhu.js` dựng bàn cờ 3D, `public/town.js` dựng quán xá quanh bàn
 - `shared/race/`: Chaos Race. `track.js` là phần chung của sân và chướng ngại (hàm thuần theo số tick), `maps.js` là 4 đường đua, `physics.js` là chạy, nhảy, rơi, va chạm, `race.js` là một ván do máy chủ giữ (đồ đạc, bẫy, cổng, thứ hạng, điểm), `bot.js` là máy chạy đua. Máy khách ở `public/race/` chỉ gửi phím đang giữ, đoán trước đường của mình và nội suy người khác (`draw.js` vẽ sân, `themes.js` là màu và cảnh riêng của từng đường); 20 tick và khoảng 13 ảnh chụp mỗi giây
+- `shared/gp/`: Đua Công Thức. `track.js` là hai đường đua và phép tính vị trí trên đường, `car.js` là vật lý xe (bám đường, số, cánh khí động chủ động, chế độ vượt, điện ERS, gió hút, trợ phanh), `race.js` là một chặng do máy chủ giữ (xuất phát, đếm vòng, thứ hạng, điểm), `bot.js` là máy đua. Máy khách ở `public/gp/` gửi phím và góc lái, đoán trước xe mình và ngoại suy xe khác (`world.js` dựng 3D và góc máy, `car3d.js` dựng xe, `scenery.js` dựng cảnh, `audio.js` tổng hợp tiếng máy). Mọi hình và tiếng máy tạo bằng mã; không dùng tên đội, tay đua hay đường đua có thật
 - `shared/tienlen.js`: luật tiến lên, tính tiền chặt heo, thối heo, cóng, tới trắng, và cách máy chọn bài
 - `shared/fun.js`: tình huống nào kêu tiếng gì, câu chọc nhau, câu máy nói, câu MC, danh hiệu, các món ném được, hình phạt người thua, động tác nhân vật; bản thân các tiếng nằm ở `public/sound.js`, file thu thật và nguồn ở `public/sfx/`
 - `public/props.js`: hình 3D của đồ ném, mảnh vụn và pháo giấy; `public/music.js`: nhạc nền tự soạn (đàn tranh, sáo). Bảng Cài đặt chỉnh nhạc, tiếng động, MC, rung, lưu trong máy người chơi. MC đọc bằng giọng tiếng Việt cài sẵn trong máy, máy không có thì nút tự ẩn

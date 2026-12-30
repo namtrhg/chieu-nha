@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Xóm Quậy: nhiều game 3D chơi cùng bạn bè</title>
-<meta name="description" content="Sân chơi 3D nhiều người trên trình duyệt: đua vượt chướng ngại, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, đi dạo ném đồ. Không cần đăng nhập.">
+<meta name="description" content="Sân chơi 3D nhiều người trên trình duyệt: đua xe công thức, đua vượt chướng ngại, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, đi dạo ném đồ. Không cần đăng nhập.">
 <meta name="theme-color" content="#0b1f24">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -12,20 +12,21 @@
 <meta property="og:site_name" content="Xóm Quậy">
 <meta property="og:locale" content="vi_VN">
 <meta property="og:title" content="Xóm Quậy: nhiều game 3D chơi cùng bạn bè">
-<meta property="og:description" content="Rủ bạn vào chơi ngay trên trình duyệt: đua vượt chướng ngại tới 12 người, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, ném đồ, đi dạo. Không cần đăng nhập.">
+<meta property="og:description" content="Rủ bạn vào chơi ngay trên trình duyệt: đua xe công thức, đua vượt chướng ngại tới 12 người, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, ném đồ, đi dạo. Không cần đăng nhập.">
 <meta property="og:image" content="https://game.miso.com.vn/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Cả nhóm ngồi quanh bàn cờ tỉ phú ở Xóm Quậy">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
-{ "@context": "https://schema.org", "@type": "VideoGame", "name": "Xóm Quậy", "url": "https://game.miso.com.vn/", "image": "https://game.miso.com.vn/og.jpg", "description": "Sân chơi 3D nhiều người trên trình duyệt: đua vượt chướng ngại Chaos Race, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, ném đồ, đi dạo.", "inLanguage": "vi", "gamePlatform": "Web browser", "playMode": "https://schema.org/MultiPlayer", "isAccessibleForFree": true }
+{ "@context": "https://schema.org", "@type": "VideoGame", "name": "Xóm Quậy", "url": "https://game.miso.com.vn/", "image": "https://game.miso.com.vn/og.jpg", "description": "Sân chơi 3D nhiều người trên trình duyệt: đua xe công thức 3D, đua vượt chướng ngại Chaos Race, bầu cua, cờ tỉ phú, tiến lên, 3 cây, xì dách, ném đồ, đi dạo.", "inLanguage": "vi", "gamePlatform": "Web browser", "playMode": "https://schema.org/MultiPlayer", "isAccessibleForFree": true }
 </script>
 <link rel="stylesheet" href="/vendor/fonts/phudu/700.css">
 <link rel="stylesheet" href="/vendor/fonts/be-vietnam-pro/500.css">
 <link rel="stylesheet" href="/vendor/fonts/be-vietnam-pro/700.css">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/race/race.css">
+<link rel="stylesheet" href="/gp/gp.css">
 <script type="importmap">
 { "imports": { "three": "/vendor/three/three.module.js", "three/addons/": "/vendor/jsm/" } }
 </script>
@@ -45,6 +46,7 @@
       <button type="submit" id="inviteBtn" class="primary" data-mode="code" hidden></button>
       <fieldset class="seg" id="gamePick">
         <legend>Chơi gì đây?</legend>
+        <label class="wide"><input type="radio" name="game" value="congthuc"><span style="--c:#b3121b"><i aria-hidden="true">🏎️</i><b>Đua Công Thức</b><small>Xe đua 3D, hơn 300 km/h</small></span></label>
         <label><input type="radio" name="game" value="chaos" checked><span style="--c:#c8324f"><i aria-hidden="true">🏁</i><b>Chaos Race</b><small>Đua phá nhau, tới 12 người</small></span></label>
         <label><input type="radio" name="game" value="typhu"><span style="--c:#2f8a57"><i aria-hidden="true">🏘️</i><b>Cờ tỉ phú</b><small>Gom đất cả xóm</small></span></label>
         <label><input type="radio" name="game" value="baucua"><span style="--c:#c4591b"><i aria-hidden="true">🦀</i><b>Bầu cua</b><small>Lắc lên là hô</small></span></label>
@@ -123,6 +125,7 @@
       <label><input type="radio" name="next" value="baucua"><span>Bầu cua</span></label>
       <label><input type="radio" name="next" value="typhu"><span>Cờ tỉ phú</span></label>
       <label><input type="radio" name="next" value="chaos"><span>Chaos Race</span></label>
+      <label><input type="radio" name="next" value="congthuc"><span>Đua Công Thức</span></label>
     </fieldset>
     <div id="stakeMenu"></div>
     <fieldset class="seg" id="spiceSwitch">

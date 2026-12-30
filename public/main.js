@@ -10,6 +10,7 @@ import { CELL_TINT, SEAT_COLORS, gridOf } from './typhu.js';
 import { BAIL, CELLS, GROUPS, MAX_LEVEL, ROUNDS, buildCost, monopoly, rentOf } from '/shared/typhu.js';
 import { beats, combo, moves, suggest } from '/shared/tienlen.js';
 import { createRace, lobbyBox } from './race/client.js';
+import { createGp, lobbyBox as gpLobbyBox } from './gp/client.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -68,7 +69,18 @@ if (invite) {
 
 // ---------- kết nối ----------
 const send = (m) => ws?.readyState === 1 && ws.send(JSON.stringify(m));
-const race = createRace({ send, toast, buzz, sound, view, onChange: () => { if (state) renderHud(); } });
+const raceDeps = { send, toast, buzz, sound, view, onChange: () => { if (state) renderHud(); } };
+const chaos = createRace(raceDeps), gp = createGp(raceDeps);
+/** Hai trò đua có sân riêng; trò nào đang chọn thì sân đó nghe lời. */
+const track = () => (state?.game === 'congthuc' ? gp : chaos);
+const race = {
+  sync(s) { chaos.sync(s); gp.sync(s); },
+  message(m) { track().message(m); },
+  emote(id, kind) { track().emote(id, kind); },
+  show() { track().show(); },
+  reset() { chaos.reset(); gp.reset(); },
+  get open() { return chaos.open || gp.open; },
+};
 function connect(first) {
   clearTimeout(retry);
   heardAt = Date.now();
@@ -934,7 +946,7 @@ function renderHud() {
       return box;
     }
     if (it.invite) return inviteBox(it.invite, it.primary);
-    if (it.lobby) return lobbyBox(it.lobby, it.pick);
+    if (it.lobby) return (state.game === 'congthuc' ? gpLobbyBox : lobbyBox)(it.lobby, it.pick);
     if (it.hint) return el('div', 'hint', it.hint);
     if (it.town) return townBox(it.town);
     if (it.picks) return picks(it.picks, it.name);

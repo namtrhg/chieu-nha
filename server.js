@@ -196,7 +196,7 @@ export function createGame({ times = {} } = {}) {
       if (player.left || player.ws !== ws) return;
       const isHost = room.host === player;
       // đang đua thì chuyện quanh bàn (đi dạo, ném đồ...) gác lại
-      if (room.racing && player.inRound && !['chat', 'leave', 'setGame', 'setSpice', 'resetBook'].includes(m.t)) return;
+      if (room.racing && player.inRound && !['chat', 'leave', 'setGame', 'setSpice', 'resetBook', 'emote'].includes(m.t)) return;
       switch (m.t) {
         case 'start': return room.start();
         case 'ready': return room.setReady(player, m.on);
