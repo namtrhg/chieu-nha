@@ -131,6 +131,8 @@ function voice(name) {
 
 const some = (a, b) => a + Math.random() * (b - a);
 const SOUNDS = {
+  /** Nhặt xu trên đường đua. */
+  coin: () => { tone(1568, 0, .09, .09, 'square'); tone(2093, .06, .22, .08, 'square'); },
   deal: () => noise(.09, 2600, .35),
   rattle: () => { for (let i = 0; i < 16; i++) { const t = i * .088 + some(0, .04); tone(some(1500, 2600), t, .05, some(.05, .11), 'triangle'); noise(.03, some(2400, 4200), 1.6, t); } }, // xúc xắc lắc trong bát
   flip: () => noise(.14, 1500, .5),

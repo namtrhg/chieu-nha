@@ -1,4 +1,4 @@
-// Sân khấu 3D của Đua Công Thức: ánh sáng, máy quay, xe, khói bụi tia lửa vệt lốp, và hậu kỳ theo tốc độ.
+// Sân khấu 3D của Đua Kart: ánh sáng, máy quay, xe, khói bụi tia lửa vệt lốp, và hậu kỳ theo tốc độ.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -7,7 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HALF, KERB, pointAt, trackById } from '/shared/gp/track.js';
 import { makeCar } from './car3d.js';
-import { createProps } from './props.js';
+import { createProps, rampLift } from './props.js';
 import { THEMES, buildScenery, makeSky, sunDirection } from './scenery.js';
 
 export const CAMERAS = ['chase', 'cockpit', 'tv'];
@@ -145,7 +145,7 @@ function racingLine(scene) {
         });
         const [[a, speed], [b]] = corners;
         pos.set([a[0], a[1], b[0], a[1], b[1], b[0]].flatMap((p) => [p.x, .03, p.z]), i * 18);
-        const tint = u > speed * 1.35 ? red : speed < 55 ? yellow : green;
+        const tint = u > speed * 1.05 ? red : speed < 60 ? yellow : green; // vàng là chỗ nên drift
         const fade = .6 * Math.min(1, i / 4) * Math.min(1, (COUNT - i) / 16);
         for (let v = 0; v < 6; v++) color.set([tint.r, tint.g, tint.b, fade], i * 24 + v * 4);
       }
@@ -218,7 +218,7 @@ export function createWorld(canvas, { low = false } = {}) {
     // ảnh môi trường cho sơn và kính phản chiếu: chính bầu trời này cộng mặt đất
     const pmrem = new THREE.PMREMGenerator(renderer), world = new THREE.Scene();
     const dome = makeSky({ ...theme, cloud: theme.cloud });
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(900, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: track.sky === 'dusk' ? '#3b3330' : '#5d6152' }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(900, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: theme.floor }));
     floor.position.y = -12;
     world.add(dome, floor);
     env = pmrem.fromScene(world, 0, 1, 2000);
@@ -256,53 +256,62 @@ export function createWorld(canvas, { low = false } = {}) {
   };
 
   function driveCar(entry, s, dt, ahead) {
-    const car = entry.car;
-    car.group.position.set(s.x, 0, s.y);
-    // ăn đòn thì xe xoay tít; hết đòn thì quay nốt về đúng hướng
-    entry.whirl = s.spin ? entry.whirl + dt * 13 : angleTo(0, entry.whirl) * Math.exp(-dt * 9);
-    car.group.rotation.y = -s.h + entry.whirl;
+    const car = entry.car, up = s.height;
+    car.group.position.set(s.x, up, s.y);
+    // lên dốc thì ngóc mũi, rơi xuống thì chúi
+    const climb = dt > 0 && up > .02 ? Math.max(-.22, Math.min(.28, (up - entry.y) / dt * .045)) : 0;
+    entry.y = up;
+    entry.pitch += (climb - entry.pitch) * Math.min(1, dt * 10);
+    // ăn đòn thì xe xoay tít; làm trò trên không thì xoay đúng một vòng; còn lại quay nốt về đúng hướng
+    if (s.spin) entry.whirl += dt * 13;
+    else if (s.trick && s.z > 0) entry.whirl = Math.min(Math.PI * 2, entry.whirl + dt * 9.5);
+    else entry.whirl = angleTo(0, entry.whirl) * Math.exp(-dt * 9);
+    car.group.rotation.set(0, -s.h + entry.whirl, entry.pitch);
     entry.gear.shield.visible = !!s.shield;
     entry.gear.flames.visible = !!s.boost;
     if (s.boost) entry.gear.flames.scale.set(1, .85 + Math.random() * .3, .85 + Math.random() * .3);
-    if (s.boost) for (const flame of entry.gear.flames.children) flame.position.x = -2.25 + Math.random() * .06;
+    if (s.boost) for (const flame of entry.gear.flames.children) flame.position.x = -2.08 + Math.random() * .06;
     const accel = dt > 0 ? Math.max(-60, Math.min(25, (s.u - entry.u) / dt)) : 0;
     entry.u = s.u;
     entry.accel += (accel - entry.accel) * Math.min(1, dt * 7);
-    const fast = Math.min(1, Math.abs(s.u) / 60);
+    const fast = Math.min(1, Math.abs(s.u) / 45);
     // phanh thì chúi mũi, vào cua thì nghiêng ra ngoài
     car.body.rotation.z = Math.max(-.022, Math.min(.022, entry.accel * .00045));
     car.body.rotation.x += (-s.st * fast * .03 - car.body.rotation.x) * Math.min(1, dt * 8);
     const rough = s.off || s.kerb ? 1 : 0;
     car.body.position.y = rough ? Math.sin(time * 71 + s.x) * .016 * fast : Math.sin(time * 37 + s.y) * .0035 * fast - Math.max(0, fast - .7) * .02;
-    entry.roll -= s.u * dt / .36;
+    entry.roll -= s.u * dt;
     for (const w of car.wheels) {
-      w.spin.rotation.z = entry.roll;
-      if (w.front) w.steer.rotation.y = -s.st * .34 * (1 - fast * .55);
+      w.spin.rotation.z = entry.roll / w.radius;
+      if (w.front) w.steer.rotation.y = -s.st * .42 * (1 - fast * .45);
     }
+    // người lái ngó theo hướng cua, hai tay xoay vô lăng
+    car.head.rotation.y += (-s.st * .45 - car.head.rotation.y) * Math.min(1, dt * 8);
+    car.turn.rotation.x = s.st * 1.1;
     car.flap.rotation.z += ((s.boost ? .5 : 0) - car.flap.rotation.z) * Math.min(1, dt * 12);
-    car.nose.rotation.z = car.flap.rotation.z * .6;
-    car.lamp.emissiveIntensity = s.brake || (s.u > 75 && !s.boost && Math.sin(time * 22) > 0) ? 5 : 0;
+    car.lamp.emissiveIntensity = s.brake ? 5 : 0;
     const braking = s.brake && s.u > 30;
     entry.hot += ((braking ? 1 : 0) - entry.hot) * Math.min(1, dt * (braking ? 3 : 1.2));
     car.heat.emissiveIntensity = entry.hot * 3.2;
 
     if (ahead > 140) { entry.skid = null; return; } // xe ở xa thì khỏi tốn hạt
-    const skidding = !s.off && (s.slide || (s.brake && s.u > 58));
-    const rear = [local(s, -1.6, .78), local(s, -1.6, -.78)];
+    // đang phê cà phê thì lấp lánh bảy màu
+    if (s.star) for (let i = 0; i < 2; i++) if (Math.random() < dt * 40) {
+      const p = local(s, (Math.random() - .5) * 3, (Math.random() - .5) * 2, up + .3 + Math.random() * 1.2);
+      sparks.emit(p.x, p.y, p.z, Math.cos(s.h) * s.u * .9, 1 + Math.random() * 2, Math.sin(s.h) * s.u * .9, ['#ff3d81', '#ffd21a', '#2dd6a0', '#3da5ff'][Math.floor(time * 14 + i * 2) % 4], .26, 1, .25 + Math.random() * .2);
+    }
+    if (up > .3) { entry.skid = null; return; } // đang bay: không vệt bánh, không bụi
+    const skidding = !s.off && (s.slide || (s.brake && s.u > 30));
+    const rear = [local(s, -1.38, .91), local(s, -1.38, -.91)];
     if (skidding && entry.skid) rear.forEach((p, i) => skids.add(entry.skid[i], p, .36));
     entry.skid = skidding ? rear : null;
     const vx = Math.cos(s.h) * s.u, vz = Math.sin(s.h) * s.u;
     for (const p of rear) {
-      // tia lửa dưới bánh đổi màu theo cú bứt đã nạp: xanh, rồi cam
-      if (s.level && Math.random() < dt * 60) sparks.emit(p.x, .15, p.z, vx * .7 + (Math.random() - .5) * 7, 1 + Math.random() * 3, vz * .7 + (Math.random() - .5) * 7, s.level > 1 ? '#ff8a1f' : '#45c0ff', .16, 1, .2 + Math.random() * .25);
+      // tia lửa dưới bánh đổi màu theo cú bứt đã nạp: xanh, cam, rồi hồng
+      if (s.level && Math.random() < dt * 60) sparks.emit(p.x, .15, p.z, vx * .7 + (Math.random() - .5) * 7, 1 + Math.random() * 3, vz * .7 + (Math.random() - .5) * 7, ['#45c0ff', '#ff8a1f', '#ff4df0'][s.level - 1], .16 + s.level * .02, 1, .2 + Math.random() * .25);
       // khói mỏng và tan nhanh, để trượt đuôi vẫn nhìn thấy khúc cua
       if (s.slide && !s.off && s.u > 14 && Math.random() < dt * 11) smoke.emit(p.x, .2, p.z, vx * .3 + (Math.random() - .5), .5 + Math.random() * .6, vz * .3 + (Math.random() - .5), '#d9d9dc', .5, .15, .45 + Math.random() * .35);
       if (s.off && s.u > 6 && Math.random() < dt * 45) dust.emit(p.x, .2, p.z, vx * .2 + (Math.random() - .5) * 4, 1 + Math.random() * 2.5, vz * .2 + (Math.random() - .5) * 4, s.sand ? '#c9ab78' : '#77703f', .8, .55, .7 + Math.random() * .7);
-    }
-    // gầm cạ đường tóe lửa khi chạy rất nhanh
-    if (s.u > 74 && Math.random() < dt * (s.boost ? 16 : 5)) {
-      const p = local(s, -2.2, (Math.random() - .5) * .8, .06);
-      for (let i = 0; i < 9; i++) sparks.emit(p.x, p.y, p.z, vx * (.55 + Math.random() * .3) + (Math.random() - .5) * 6, Math.random() * 3.5, vz * (.55 + Math.random() * .3) + (Math.random() - .5) * 6, Math.random() < .3 ? '#fff2c0' : '#ff9b2a', .11, 1, .25 + Math.random() * .35);
     }
   }
 
@@ -314,28 +323,28 @@ export function createWorld(canvas, { low = false } = {}) {
   }
 
   function aimCamera(dt, s, mode) {
-    const tall = camera.aspect < .9;
+    const tall = camera.aspect < .9, high = s.height;
     let fov = 58, near = .3, snap = false;
     const fwd = [Math.cos(s.h), Math.sin(s.h)];
     if (mode === 'cockpit') {
       const p = local(s, -.26, 0);
-      want.set(p.x, 1.14, p.z);
-      aim.set(p.x + fwd[0] * 12, .72, p.z + fwd[1] * 12);
-      fov = (tall ? 84 : 64) + Math.min(1, Math.abs(s.u) / 95) * 9;
+      want.set(p.x, 1.5 + high, p.z);
+      aim.set(p.x + fwd[0] * 12, .72 + high, p.z + fwd[1] * 12);
+      fov = (tall ? 84 : 64) + Math.min(1, Math.abs(s.u) / 55) * 9;
       near = .12; snap = true;
     } else if (mode === 'tv') {
       const gap = 150, index = Math.floor((((s.s + 55) % track.length) + track.length) % track.length / gap);
       const at = pointAt(track, index * gap + 30), p = track.samples[at.i];
       const side = p.k > 0 ? -1 : 1, d = side * Math.min(side > 0 ? p.wallR - 1 : p.wallL - 1, HALF + 6);
       want.set(p.x + p.nx * d, 4.2, p.y + p.ny * d);
-      aim.set(s.x, .6, s.y);
+      aim.set(s.x, .6 + high, s.y);
       const dist = want.distanceTo(aim);
       fov = Math.max(14, Math.min(58, 2 * Math.atan((tall ? 9 : 6) / dist) * 180 / Math.PI));
       snap = true;
     } else if (mode === 'orbit') {
       const a = time * .22 + s.h;
       want.set(s.x + Math.cos(a) * 9, 2.6, s.y + Math.sin(a) * 9);
-      aim.set(s.x, .7, s.y);
+      aim.set(s.x, .7 + high, s.y);
       fov = tall ? 68 : 46; snap = true;
     } else {
       camYaw = camYaw === null ? s.h : camYaw + angleTo(camYaw, s.h) * Math.min(1, dt * 6.5);
@@ -343,9 +352,10 @@ export function createWorld(canvas, { low = false } = {}) {
       const accel = cars.get(s.id)?.accel ?? 0;
       pull += (Math.max(-.7, Math.min(.45, accel * .02)) - pull) * Math.min(1, dt * 4);
       const back = (tall ? 6.8 : 5.7) + pull, up = tall ? 2.6 : 1.9, dx = Math.cos(camYaw), dz = Math.sin(camYaw);
-      want.set(s.x - dx * back, up, s.y - dz * back);
-      aim.set(s.x + dx * 7, tall ? .55 : .8, s.y + dz * 7);
-      fov = (tall ? 76 : 57) + Math.min(1, Math.abs(s.u) / 95) * 18 + (s.boost ? 10 : 0);
+      // xe nhảy thì máy chỉ nhấc theo một phần, để thấy xe rời mặt đường
+      want.set(s.x - dx * back, up + high * .65, s.y - dz * back);
+      aim.set(s.x + dx * 7, (tall ? .55 : .8) + high * .85, s.y + dz * 7);
+      fov = (tall ? 76 : 57) + Math.min(1, Math.abs(s.u) / 55) * 14 + (s.boost ? 10 : 0);
       snap = true;
     }
     if (lastMode === 'orbit' && (mode === 'chase' || mode === 'cockpit')) { swoop = 1; swoopFrom.copy(camPos); swoopLook.copy(camLook); }
@@ -357,7 +367,7 @@ export function createWorld(canvas, { low = false } = {}) {
     }
     if (snap || !camPos.lengthSq()) { camPos.copy(want); camLook.copy(aim); }
     camera.position.copy(camPos);
-    const fast = Math.min(1, Math.abs(s.u) / 95);
+    const fast = Math.min(1, Math.abs(s.u) / 55);
     shake = Math.max(0, shake - dt * 1.8);
     const rumble = mode === 'tv' || mode === 'orbit' ? 0 : fast * fast * .018 + (s.off ? .06 : s.kerb ? .03 : 0) * Math.min(1, s.u / 30) + shake * .3;
     camera.position.x += (Math.random() - .5) * rumble;
@@ -376,7 +386,7 @@ export function createWorld(canvas, { low = false } = {}) {
 
   const spot = new THREE.Vector3();
   /** Điểm trên sân rơi vào đâu trên màn (điểm ảnh CSS), để gắn tên lên nóc xe. */
-  function project(x, y, height = 1.7) {
+  function project(x, y, height = 2.1) {
     spot.set(x, height, y);
     const far = spot.distanceTo(camera.position);
     spot.project(camera);
@@ -389,7 +399,7 @@ export function createWorld(canvas, { low = false } = {}) {
   function frame(dt, view) {
     if (!track) return;
     time += dt;
-    scenery.update(time);
+    scenery.update(time, camera.position);
     sky.material.uniforms.time.value = time;
     const focus = view.cars.find((c) => c.id === view.focus) ?? view.cars[0];
     const seen = new Set();
@@ -398,7 +408,7 @@ export function createWorld(canvas, { low = false } = {}) {
       if (!entry) {
         const car = makeCar(s.index, { low });
         scene.add(car.group);
-        cars.set(s.id, entry = { car, u: s.u, accel: 0, roll: 0, hot: 0, skid: null, whirl: 0, gear: props.dress(car.group) });
+        cars.set(s.id, entry = { car, u: s.u, accel: 0, roll: 0, hot: 0, skid: null, whirl: 0, y: 0, pitch: 0, gear: props.dress(car.group) });
       }
       seen.add(s.id);
       const p = track.samples[pointAt(track, s.s).i];
@@ -407,6 +417,7 @@ export function createWorld(canvas, { low = false } = {}) {
       entry.car.group.visible = !s.hidden;
       // ngồi trong buồng lái thì giấu đầu mình đi
       entry.car.driver.visible = !(view.cam === 'cockpit' && s.id === view.focus);
+      s.height = (s.z ?? 0) + rampLift(track, s.s, s.d, s.z > 0);
       driveCar(entry, s, dt, focus ? Math.hypot(s.x - focus.x, s.y - focus.y) : 0);
     }
     for (const [id, entry] of cars) if (!seen.has(id)) { scene.remove(entry.car.group); entry.car.dispose(); cars.delete(id); }
@@ -420,15 +431,15 @@ export function createWorld(canvas, { low = false } = {}) {
       sun.target.position.set(Math.round(focus.x / texel) * texel, 0, Math.round(focus.y / texel) * texel);
       sun.position.copy(sun.target.position).addScaledVector(sunDir, 120);
     }
-    props.update(time, dt, view.boxes, view.objects, (at) => {
-      for (let i = 0; i < 26; i++) sparks.emit(at.x, at.y, at.z, (Math.random() - .5) * 12, Math.random() * 8, (Math.random() - .5) * 12, ['#ff3d81', '#ffb020', '#2dd6a0', '#3da5ff'][i % 4], .2, 1, .35 + Math.random() * .4);
+    props.update(time, dt, view.boxes, view.coins, view.objects, (at, colors = ['#ff3d81', '#ffb020', '#2dd6a0', '#3da5ff'], count = 26) => {
+      for (let i = 0; i < count; i++) sparks.emit(at.x, at.y, at.z, (Math.random() - .5) * 12, Math.random() * 8, (Math.random() - .5) * 12, colors[i % colors.length], .2, 1, .35 + Math.random() * .4);
     });
     guide.update(track, view.guide && focus ? focus.s : null, focus?.u ?? 0);
     sky.position.copy(camera.position);
     const scale = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
     for (const p of [smoke, dust, sparks]) { p.material.uniforms.scale.value = scale; p.update(dt); }
 
-    const speed = focus && view.cam !== 'tv' && view.cam !== 'orbit' ? Math.max(0, Math.min(1, (Math.abs(focus.u) - 30) / 60)) * (focus.boost ? 1.35 : 1) : 0;
+    const speed = focus && view.cam !== 'tv' && view.cam !== 'orbit' ? Math.max(0, Math.min(1, (Math.abs(focus.u) - 30) / 30)) * (focus.boost ? 1.35 : 1) : 0;
     if (composer) { lens.uniforms.speed.value = speed; composer.render(dt); } else renderer.render(scene, camera);
 
     // máy yếu: hạ độ nét trước, rồi bỏ hậu kỳ

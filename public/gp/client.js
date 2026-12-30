@@ -1,21 +1,21 @@
-// Phần máy khách của Đua Công Thức: nhận phím, đoán trước xe mình bằng đúng vật lý của máy chủ, tính trước xe người khác, vẽ HUD và bảng kết quả.
+// Phần máy khách của Đua Kart: nhận phím, đoán trước xe mình bằng đúng vật lý của máy chủ, tính trước xe người khác, vẽ HUD và bảng kết quả.
 // Máy chủ quyết mọi thứ. Ở đây đoán sai thì ảnh chụp kế tiếp kéo về cho đúng.
-import { DRIFT_LEVELS, KEY, TICK, driftLevel, step } from '/shared/gp/car.js';
+import { DRIFT_LEVELS, KEY, MAX_COINS, TICK, driftLevel, heightOf, step } from '/shared/gp/car.js';
 import { ITEMS } from '/shared/gp/items.js';
 import { CIRCUITS, CIRCUIT_IDS, LAPS, locate, pointAt, trackById } from '/shared/gp/track.js';
 import { GP_TICKS } from '/shared/gp/race.js';
 import { EMOTES } from '/shared/fun.js';
 import { createEngine } from './audio.js';
 import { createSplits, nextCorner } from './timing.js';
-import { brakeHelp, createSteerHelp } from './assist.js';
 import { teamOf } from './car3d.js';
 import { CAMERAS, CAMERA_NAMES, createWorld } from './world.js';
+import { createHighlights } from './highlights.js';
 
 const STEP = TICK * 1000;
 const PHASES = ['countdown', 'racing', 'finished', 'result'];
 const CODES = {
   KeyW: 'gas', ArrowUp: 'gas', KeyS: 'brake', ArrowDown: 'brake', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  Space: 'drift', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'item', KeyR: 'reset',
+  Space: 'drift', ShiftLeft: 'drift', ShiftRight: 'drift', KeyE: 'item', KeyR: 'reset',
 };
 const TAUNTS = [['leu', '😝'], ['mua', '💃'], ['khoc', '😭'], ['lay', '🙏'], ['vo', '👏']];
 /** Câu bình luận theo mức đùa của bàn (0 lịch sự, 1 vui, 2 cà khịa). {a} người chịu trận, {b} người kia. */
@@ -27,10 +27,11 @@ const LINES = {
   'hit:dep': [['{a} trúng dép của {b}'], ['🩴 {a} ăn nguyên chiếc dép của {b}', '🩴 {b} ném dép trúng phóc {a}'], ['🩴 {b} dạy {a} một bài bằng dép', '🩴 {a} bị {b} phang dép, khỏi cãi']],
   'hit:dua': [['{a} giẫm vỏ dưa của {b}'], ['🍉 {a} trượt vỏ dưa của {b}', '🍉 {a} xoay mòng mòng nhờ {b}'], ['🍉 {a} đi đua hay đi ăn dưa? Cảm ơn {b}']],
   'hit:loa': [['{a} bị loa phường làm chậm'], ['📢 {a} đứng hình nghe loa phường của {b}'], ['📢 {b} phát loa, {a} phải ngồi nghe']],
+  'hit:cf': [['{a} bị {b} húc văng'], ['☕ {b} phê cà phê, húc văng {a}'], ['☕ {b} uống cà phê đậm rồi đi húc người ta, khổ thân {a}']],
   block: [['{a} đỡ được một đòn'], ['⛑️ {a} có nón, miễn nhiễm!'], ['⛑️ {a} đội nón đúng quy định, đòn nào cũng đỡ']],
 };
 /** Tiếng kêu khi dùng đồ. */
-const USE_SOUND = { ot: 'whoosh', dep: 'whoosh', dua: 'squeak', non: 'boing', loa: 'horn' };
+const USE_SOUND = { ot: 'whoosh', ot3: 'whoosh', dep: 'whoosh', dua: 'squeak', non: 'boing', cf: 'whoosh', loa: 'horn', xu: 'coin' };
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -57,7 +58,7 @@ function svg(tag, attrs) {
 /** Thẻ chọn đường và danh sách người trong sảnh chờ. */
 export function lobbyBox(list, { choice = 'random', host = false, onPick = () => {} } = {}) {
   const box = el('div', 'rlobby globby'), title = el('div', 'rtitle'), maps = el('div', 'rmaps'), row = el('div'), ul = el('ul');
-  title.append(el('b', '', 'ĐUA CÔNG THỨC'), el('small', '', `${LAPS} vòng · drift, nitro, ném dép`));
+  title.append(el('b', '', 'ĐUA KART'), el('small', '', `${LAPS} vòng · drift, xu, hộp đồ`));
   for (const id of ['random', ...CIRCUIT_IDS]) {
     const b = el('button', `rmap ${id}${id === choice ? ' on' : ''}`);
     b.type = 'button';
@@ -93,7 +94,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   const root = el('section');
   root.id = 'gp';
   root.hidden = true;
-  root.setAttribute('aria-label', 'Đua Công Thức');
+  root.setAttribute('aria-label', 'Đua Kart');
   const canvas = el('canvas');
   const names = el('div', 'gnames'), tower = el('ol', 'gtower'), timing = el('div', 'gtiming'), feed = el('div', 'gfeed');
   const posBox = el('div', 'gpos'), posNum = el('b'), posOf = el('small'), lapText = el('b'), clock = el('div', 'gclock'), lapNow = el('span'), delta = el('em'), lapBest = el('small'), secs = el('div', 'gsecs');
@@ -106,13 +107,13 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   corner.hidden = true;
   const battle = el('div', 'gbattle'), chasing = el('span', 'front'), chased = el('span', 'rear');
   battle.append(chasing, chased);
-  const dash = el('div', 'gdash'), gauge = el('div', 'gnitro'), speed = el('b', 'gspeed'), slot = el('div', 'gslot'), slotIcon = el('b'), slotName = el('small');
-  const meter = el('div', 'gmeter'), meterFill = el('u'), driftTag = el('em', '', 'DRIFT'), nitroTag = el('em', '', 'NITRO'), towTag = el('em', '', 'NÚP GIÓ'), assistTag = el('em', '', 'TRỢ PHANH');
-  for (let i = 0; i < 15; i++) gauge.append(el('i'));
+  const dash = el('div', 'gdash'), gauge = el('div', 'gcoins'), speed = el('b', 'gspeed'), slot = el('div', 'gslot'), slotIcon = el('b'), slotName = el('small');
+  const meter = el('div', 'gmeter'), meterFill = el('u'), driftTag = el('em', '', 'DRIFT'), towTag = el('em', '', 'NÚP GIÓ'), starTag = el('em', '', 'BẤT TỬ');
+  for (let i = 0; i < MAX_COINS; i++) gauge.append(el('i'));
   slot.append(slotIcon, slotName);
   meter.append(meterFill);
   const tags = el('div', 'gtags');
-  tags.append(driftTag, nitroTag, towTag, assistTag);
+  tags.append(driftTag, towTag, starTag);
   const readout = el('div', 'gread');
   const kmh = el('small', '', 'km/h');
   readout.append(speed, kmh);
@@ -121,11 +122,11 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   const lights = el('div', 'glights'), big = el('div', 'gbig'), intro = el('div', 'gintro'), help = el('div', 'ghelp'), result = el('div', 'gresult');
   for (let i = 0; i < 5; i++) { const column = el('i'); column.append(el('b'), el('b')); lights.append(column); }
   intro.append(el('small', '', 'Chặng đua'), el('b'), el('span'));
-  const tools = el('div', 'gtools'), camBtn = el('button', 'gbtn'), lineBtn = el('button', 'gbtn'), steerBtn = el('button', 'gbtn'), gasBtn = el('button', 'gbtn'), assistBtn = el('button', 'gbtn'), mute = el('button', 'gbtn'), closeBtn = el('button', 'gbtn', 'Đóng'), leaveBtn = el('button', 'gbtn', 'Rời bàn');
+  const tools = el('div', 'gtools'), camBtn = el('button', 'gbtn'), lineBtn = el('button', 'gbtn'), gasBtn = el('button', 'gbtn'), mute = el('button', 'gbtn'), closeBtn = el('button', 'gbtn', 'Đóng'), leaveBtn = el('button', 'gbtn', 'Rời bàn');
   const menuBtn = el('button', 'gbtn gmore', '⋯'), menu = el('div', 'gmenu');
-  for (const b of [camBtn, lineBtn, steerBtn, gasBtn, assistBtn, mute, closeBtn, leaveBtn, menuBtn]) b.type = 'button';
+  for (const b of [camBtn, lineBtn, gasBtn, mute, closeBtn, leaveBtn, menuBtn]) b.type = 'button';
   menuBtn.setAttribute('aria-label', 'Tuỳ chọn');
-  menu.append(steerBtn, gasBtn, assistBtn, lineBtn, mute, leaveBtn);
+  menu.append(gasBtn, lineBtn, mute, leaveBtn);
   tools.append(camBtn, closeBtn, menuBtn, menu);
   const taunts = el('div', 'gtaunts'), tauntBtn = el('button', 'more', '💬');
   tauntBtn.type = 'button';
@@ -148,8 +149,9 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   const shown = new Map(), teams = new Map(), labels = new Map(), dots = new Map(), shouts = new Map(), dists = new Map(), moved = new Map();
   let splits = null, marks = [], split = null, frozen = null, fastestId = null, purple = null, posWas = 0, offSince = 0, tauntTimer = 0;
   let cam = CAMERAS.includes(saved('gpCam')) ? saved('gpCam') : 'chase', spectate = 'tv';
-  let guide = saved('gpLine', 'on') === 'on', assist = saved('gpAssist', 'on') === 'on', autoGas = saved('gpAuto', 'on') === 'on', steerOn = saved('gpSteer', 'on') === 'on';
-  const pilot = createSteerHelp();
+  let guide = saved('gpLine', 'on') === 'on', autoGas = saved('gpAuto2', 'off') === 'on';
+  let rolling = false, rankWas = 0;
+  const highlights = createHighlights(canvas);
 
   const mine = () => state?.players.find((p) => p.id === state.me);
   const inRace = () => !!mine()?.inRound;
@@ -174,11 +176,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   }
   const nextCam = () => setCam(CAMERAS[(CAMERAS.indexOf(inRace() && !finished() ? cam : spectate) + 1) % CAMERAS.length]);
   function toggleLine() { guide = !guide; localStorage.setItem('gpLine', guide ? 'on' : 'off'); paintTools(); say(guide ? 'Hiện đường chạy' : 'Ẩn đường chạy'); }
-  function toggleSteer() { steerOn = !steerOn; localStorage.setItem('gpSteer', steerOn ? 'on' : 'off'); pilot.reset(); paintTools(); say(steerOn ? 'Trợ lái: bật' : 'Trợ lái: tắt, tự cầm lái'); }
-  function toggleGas() { autoGas = !autoGas; localStorage.setItem('gpAuto', autoGas ? 'on' : 'off'); paintTools(); say(autoGas ? 'Tự ga: bật' : 'Tự ga: tắt'); }
-  function toggleAssist() {
-    if (steerOn) { say('Trợ lái đang lo cả phanh'); return; }
-    assist = !assist; localStorage.setItem('gpAssist', assist ? 'on' : 'off'); paintTools(); say(assist ? 'Trợ phanh: bật' : 'Trợ phanh: tắt, tự lo lấy'); }
+  function toggleGas() { autoGas = !autoGas; localStorage.setItem('gpAuto2', autoGas ? 'on' : 'off'); paintTools(); say(autoGas ? 'Tự ga: bật' : 'Tự ga: tắt'); }
   function taunt(kind) {
     if (!inRace() || state.phase === 'result' || performance.now() - tauntedAt < 2500) return;
     tauntedAt = performance.now();
@@ -208,11 +206,11 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     if (emote) { e.preventDefault(); if (!e.repeat) taunt(emote[0]); return; }
     if (e.key === 'Escape') { openMenu(false); openTaunts(false); return; }
     if (state.phase === 'result') return;
-    const extra = { KeyC: nextCam, KeyL: toggleLine, KeyB: toggleAssist, KeyT: toggleSteer }[e.code];
+    const extra = { KeyC: nextCam, KeyL: toggleLine }[e.code];
     if (extra) { e.preventDefault(); if (!e.repeat) extra(); return; }
     const name = CODES[e.code];
     if (!name) return;
-    // đang đua thì Space luôn là đẩy điện, không được bấm trúng cái nút vừa click
+    // đang đua thì Space luôn là drift, không được bấm trúng cái nút vừa click
     if (e.code === 'Space' && !driving() && e.target.closest?.('button')?.matches(':focus-visible')) return;
     e.preventDefault();
     root.classList.remove('touch');
@@ -240,7 +238,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   wheel.addEventListener('pointerup', wheelOff);
   wheel.addEventListener('pointercancel', wheelOff);
   const pedals = {};
-  for (const [name, text] of [['reset', '↺'], ['item', 'ĐỒ'], ['boost', 'NITRO'], ['brake', 'PHANH'], ['drift', 'DRIFT'], ['gas', 'GA']]) {
+  for (const [name, text] of [['reset', '↺'], ['item', 'ĐỒ'], ['brake', 'PHANH'], ['drift', 'DRIFT'], ['gas', 'GA']]) {
     const b = pedals[name] = el('button', `gpad ${name}`, text);
     b.type = 'button';
     const off = () => touching.delete(name);
@@ -257,41 +255,44 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     if (!pad) { padA = null; padBits = 0; return; }
     const down = (i) => pad.buttons[i]?.value > .15, x = pad.axes[0] ?? 0;
     padA = Math.abs(x) > .1 ? clamp((x - Math.sign(x) * .1) / .85) : padA === null ? null : 0;
-    padBits = (down(7) ? KEY.gas : 0) | (down(6) ? KEY.brake : 0) | (down(0) ? KEY.boost : 0) | (down(2) || down(5) ? KEY.drift : 0) | (down(1) || down(4) ? KEY.item : 0) | (down(8) ? KEY.reset : 0);
+    padBits = (down(7) || down(0) ? KEY.gas : 0) | (down(6) || down(1) ? KEY.brake : 0) | (down(5) ? KEY.drift : 0) | (down(2) || down(4) ? KEY.item : 0) | (down(8) ? KEY.reset : 0);
     if (down(3) && !padWas[3]) nextCam();
     padWas = [false, false, false, down(3)];
   }
 
-  function keys() {
+  function keys(live) {
     let k = padBits;
     for (const code of held) k |= KEY[CODES[code]] ?? 0;
     for (const name of [...pressed, ...touching]) k |= KEY[name] ?? 0;
-    if (autoGas && !(k & KEY.brake)) k |= KEY.gas; // đạp phanh thì thôi tự ga, giữ phanh khi đã đứng là lùi
+    // Lúc đếm đèn không tự ga (kẻo chết máy). Giữ DRIFT trên màn chạm thì ngón cái hết rảnh để giữ GA; đạp phanh thì thôi ga.
+    if (live && (autoGas || touching.has('drift')) && !(k & KEY.brake)) k |= KEY.gas;
     return k;
   }
   function tickInput() {
     const s = ++seq;
-    let k = keys(), a = wheelId !== null ? steerTouch : padA === null || held.size ? null : padA;
-    if (steerOn) {
-      // trợ lái cầm vô lăng; trái phải của người chơi chỉ còn là dạt sang bên nào
-      const help = pilot.drive(track, pred, a ?? (k & KEY.right ? 1 : 0) - (k & KEY.left ? 1 : 0), latest.n > 0);
-      a = help.a;
-      if (help.reset) k |= KEY.reset;
-      if (help.ease) k &= ~KEY.drift; // hết cua thì nhả giùm cho khỏi đâm vào trong
-    }
-    if (steerOn || assist) k = brakeHelp(track, pred, k, steerOn);
+    const live = latest.n + pending.length + 1 > 0;
+    const k = keys(live);
+    let a = wheelId !== null ? steerTouch : padA === null || held.size ? null : padA;
     if (a !== null) a = Math.round(a * 100) / 100;
     send({ t: 'ri', s, k, a });
     pressed.clear();
     pending.push({ s, k, a });
     if (pending.length > 20) pending.shift();
     prev = { x: pred.x, y: pred.y, h: pred.h };
-    for (const event of step(pred, { k, a }, track, { live: latest.n + pending.length > 0, tow: me.tow })) {
+    const tricked = pred.trick, level = driftLevel(pred);
+    for (const event of step(pred, { k, a }, track, { live, tow: me.tow })) {
       if (event === 'wall') { world.impact(pred.x, pred.y, true, Math.min(1.2, .4 + pred.u / 60)); engine.hit(); buzz(70); }
-      else if (event === 'turbo') { sound.play('whoosh'); buzz(30); }
-      else if (event === 'pad') sound.play('jump');
-      else if (event === 'reset') { pilot.reset(); error = { x: 0, y: 0, h: 0 }; prev = { x: pred.x, y: pred.y, h: pred.h }; }
+      else if (event === 'turbo') { sound.play('whoosh'); buzz(30); if (level === 3) highlights.mark('drift', 55, 'Drift cấp 3'); }
+      else if (event === 'pad') sound.play('whoosh');
+      else if (event === 'hop') buzz(15);
+      else if (event === 'jump') sound.play('jump');
+      else if (event === 'land') sound.play('land');
+      else if (event === 'trick') { sound.play('whoosh'); say('🤸 ĐÁP ĐẸP, BỨT!', 900); buzz(40); }
+      else if (event === 'rocket') { sound.play('whoosh'); say('🚀 XUẤT PHÁT TÊN LỬA!', 1300); buzz([30, 30, 60]); highlights.mark('rocket', 50, 'Xuất phát tên lửa', 250); }
+      else if (event === 'stall') { sound.play('fart'); say('💨 CHẾT MÁY!', 1100); }
+      else if (event === 'reset') { error = { x: 0, y: 0, h: 0 }; prev = { x: pred.x, y: pred.y, h: pred.h }; }
     }
+    if (pred.trick && !tricked) { sound.play('boing'); say('🤸 LÀM TRÒ!', 600); highlights.mark('trick', 65, 'Làm trò trên không', 220); }
   }
 
   // ---------- hiện, ẩn ----------
@@ -330,6 +331,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       cancelAnimationFrame(raf);
       engine.stop();
       sound.setHurry(false);
+      highlights.clear(); // đóng bảng hay về sảnh là xoá ảnh
     }
   }
 
@@ -341,7 +343,8 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     splits = split = frozen = fastestId = purple = null; marks = []; posWas = offSince = 0;
     corner.hidden = true; delta.textContent = '';
     openMenu(false); openTaunts(false);
-    pilot.reset();
+    rolling = false; rankWas = 0;
+    highlights.clear();
     for (const list of [labels, dots]) { for (const e of list.values()) e.remove(); list.clear(); }
     feed.replaceChildren();
     big.textContent = '';
@@ -351,17 +354,14 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
 
   /** Câu mách theo đúng cách đang chơi. */
   function coachLine(touching) {
-    const keep = touching ? 'Kéo cần' : 'Bấm ← →';
-    const drift = touching ? 'giữ DRIFT' : 'giữ Space', nitro = touching ? 'bấm NITRO' : 'giữ Shift';
-    if (steerOn) return `${autoGas ? 'Xe tự chạy, tự ôm cua' : 'Xe tự ôm cua'}. Vào cua ${drift}, đường thẳng ${nitro}!`;
-    return `${keep} để lái. Vào cua ${drift}, đường thẳng ${nitro}!`;
+    if (state.phase === 'countdown') return `Đèn thứ 5 sáng thì giữ ${touching ? 'GA' : 'W'}: xuất phát tên lửa. Giữ sớm quá là chết máy!`;
+    return touching ? 'Kéo cần để lái, giữ GA. Vào cua giữ DRIFT, buông ra là bứt!' : 'W ga, ← → lái. Vào cua giữ Space, buông ra là bứt!';
   }
   function paintHelp() {
     const rows = [
-      autoGas ? [['S'], 'phanh'] : [['W', 'S'], 'ga, phanh'],
-      [['←', '→'], steerOn ? 'né trái, phải' : 'lái'],
-      [['Space'], 'drift khi ôm cua'], [['Shift'], 'nitro'], [['E'], 'dùng đồ'], [['C'], 'đổi góc nhìn'], [['T'], 'trợ lái'], [['L'], 'đường chạy'],
-      ...(steerOn ? [] : [[['B'], 'trợ phanh'], [['R'], 'đặt lại xe']]),
+      autoGas ? [['S'], 'phanh, lùi'] : [['W', 'S'], 'ga, phanh'],
+      [['←', '→'], 'lái'],
+      [['Space'], 'nhún, drift, làm trò'], [['E'], 'dùng đồ'], [['R'], 'về đường'], [['C'], 'góc nhìn'], [['L'], 'đường chạy'],
     ];
     help.replaceChildren(...rows.map(([caps, text]) => {
       const line = el('p');
@@ -376,26 +376,16 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     lineBtn.textContent = `🛣️ Đường chạy: ${guide ? 'bật' : 'tắt'}`;
     lineBtn.title = 'Phím L';
     lineBtn.setAttribute('aria-pressed', String(guide));
-    assistBtn.textContent = `🛟 Trợ phanh: ${assist ? 'bật' : 'tắt'}`;
-    assistBtn.title = 'Phím B';
-    assistBtn.setAttribute('aria-pressed', String(assist));
     mute.textContent = sound.enabled ? '🔊 Tiếng: bật' : '🔇 Tiếng: tắt';
-    steerBtn.textContent = `🧭 Trợ lái: ${steerOn ? 'bật' : 'tắt'}`;
-    steerBtn.title = 'Phím T';
-    steerBtn.setAttribute('aria-pressed', String(steerOn));
     gasBtn.textContent = `⛽ Tự ga: ${autoGas ? 'bật' : 'tắt'}`;
     gasBtn.setAttribute('aria-pressed', String(autoGas));
-    assistBtn.hidden = steerOn; // trợ lái đã gồm trợ phanh
     pedals.gas.hidden = autoGas;
-    pedals.reset.hidden = steerOn; // kẹt thì tự đặt lại
     paintHelp();
   }
   const unfocus = (e) => { if (e.detail) e.currentTarget.blur(); }; // bấm chuột thì trả bàn phím lại cho xe
   camBtn.onclick = (e) => { unfocus(e); nextCam(); };
   menuBtn.onclick = (e) => { unfocus(e); openMenu(menu.hidden); };
   lineBtn.onclick = (e) => { unfocus(e); toggleLine(); };
-  assistBtn.onclick = (e) => { unfocus(e); toggleAssist(); };
-  steerBtn.onclick = (e) => { unfocus(e); toggleSteer(); };
   gasBtn.onclick = (e) => { unfocus(e); toggleGas(); };
   mute.onclick = (e) => { unfocus(e); sound.toggle(); paintTools(); };
   leaveBtn.onclick = (e) => {
@@ -435,7 +425,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       const old = before?.players.get(id);
       if (old && m.n > before.n) yaw.set(id, clamp(wrap(row[3] - old[3]) / ((m.n - before.n) * TICK), -1.6, 1.6));
     }
-    latest = { n: m.n, map: m.m, players, yaw, boxes: m.bx, objects: m.o };
+    latest = { n: m.n, map: m.m, players, yaw, boxes: m.bx, coins: m.cx, objects: m.o };
     latestAt = performance.now();
     me = m.me;
     if (me && !finished()) reconcile(m);
@@ -487,25 +477,28 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       world.impact(x, y, mineToo, 1);
       if (mineToo) { engine.hit(); buzz(90); } else if ((dists.get(id) ?? 99) < 30) engine.hit();
       comment('crash', id, other);
+      if (mineToo) highlights.mark('crash', 30, `Hôn đuôi ${who(id === state.me ? other : id)}`);
     } else if (type === 'wall') {
       if (id !== state.me) world.impact(x, y, false, .6);
       if (Math.random() < .5) comment('wall', id);
     } else if (type === 'pickup') {
-      if (id !== state.me) return;
-      sound.play('pickup');
-      slot.classList.remove('pop');
-      void slot.offsetWidth;
-      slot.classList.add('pop');
-      say(`${ITEMS[other].icon} ${ITEMS[other].name}`, 900);
+      if (id === state.me) sound.play('rattle'); // hộp quà đang quay, ra món gì thì ô đồ báo
+    } else if (type === 'coin') {
+      if (id === state.me) sound.play('coin');
+    } else if (type === 'rocket' || type === 'stall' || type === 'trick') {
+      // chuyện của mình thì đã kêu lúc đoán trước, ở đây chỉ còn của người ở gần
+      if (id !== state.me && (dists.get(id) ?? 99) < 30) sound.play(type === 'stall' ? 'fart' : 'whoosh');
     } else if (type === 'use') {
       if (id === state.me || other === 'loa' || (dists.get(id) ?? 99) < 40) sound.play(USE_SOUND[other]);
       if (other === 'loa') line(`📢 ${who(id)} bật loa phường!`, id === state.me);
     } else if (type.startsWith('hit:')) {
       const kind = type.slice(4), hitMe = id === state.me;
       if (kind !== 'loa') world.impact(x, y, hitMe, .8);
-      if (hitMe || (dists.get(id) ?? 99) < 40) sound.play(kind === 'dep' ? 'slap' : kind === 'dua' ? 'slip' : 'zap');
-      if (hitMe) { buzz([80, 40, 80]); say(kind === 'dep' ? '🩴 ĂN DÉP!' : kind === 'dua' ? '🍉 TRƯỢT VỎ DƯA!' : '📢 BỊ LOA PHƯỜNG!', 1100); }
+      if (hitMe || (dists.get(id) ?? 99) < 40) sound.play({ dep: 'slap', dua: 'slip', cf: 'bonk' }[kind] ?? 'zap');
+      if (hitMe) { buzz([80, 40, 80]); say({ dep: '🩴 ĂN DÉP!', dua: '🍉 TRƯỢT VỎ DƯA!', cf: '☕ BỊ HÚC VĂNG!' }[kind] ?? '📢 BỊ LOA PHƯỜNG!', 1100); }
       else if (other === state.me) say(`${ITEMS[kind].icon} TRÚNG ${who(id).toUpperCase()}!`, 900);
+      if (hitMe) highlights.mark('ouch', 70, `${ITEMS[kind].icon} Bạn lãnh đủ`);
+      else if (other === state.me) highlights.mark('zap', 90, `${ITEMS[kind].icon} ${kind === 'loa' ? 'Loa phường trúng cả xóm' : `Trúng ${who(id)}`}`);
       comment(type, id, other);
     } else if (type === 'block') {
       if (id === state.me || (dists.get(id) ?? 99) < 30) sound.play('boing');
@@ -524,6 +517,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       comment('finish', id, Number(other));
       if (id === state.me) {
         finishedAt = performance.now();
+        highlights.mark('finish', 100, `🏁 Về đích P${other}`, 60);
         release();
         say(`VỀ ĐÍCH · P${other}`, 3000, true);
         sound.play(Number(other) === 1 ? 'cheer' : 'win');
@@ -536,23 +530,24 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   // ---------- mỗi khung hình ----------
   /** Xe người khác: tính tới đúng thời điểm của xe mình, theo tốc độ và độ xoay trong hai ảnh chụp gần nhất. */
   function ahead(id, at, dt) {
-    const [, x, y, h, u, st, flags, lap, s, gear, place] = latest.players.get(id);
+    const [, x, y, h, u, st, flags, lap, s, gear, place, z = 0] = latest.players.get(id);
     const t = clamp((at - latest.n) * TICK, -.15, .45), w = latest.yaw.get(id) ?? 0, mid = h + w * t / 2;
     const goal = { x: x + Math.cos(mid) * u * t, y: y + Math.sin(mid) * u * t, h: h + w * t };
     let now = shown.get(id);
-    if (!now || Math.hypot(goal.x - now.x, goal.y - now.y) > 8) shown.set(id, now = { ...goal, st, i: pointAt(track, s).i });
+    if (!now || Math.hypot(goal.x - now.x, goal.y - now.y) > 8) shown.set(id, now = { ...goal, st, z, i: pointAt(track, s).i });
     else {
       now.x += Math.cos(now.h) * u * dt; now.y += Math.sin(now.h) * u * dt; now.h += w * dt;
       const k = 1 - Math.exp(-dt * 10);
       now.x += (goal.x - now.x) * k; now.y += (goal.y - now.y) * k; now.h += wrap(goal.h - now.h) * k;
       now.st += (st - now.st) * k;
+      now.z = (now.z ?? z) + (z - (now.z ?? z)) * k;
     }
     const where = locate(track, now.x, now.y, now.i);
     now.i = where.i;
     return {
-      id, x: now.x, y: now.y, h: now.h, u, st: now.st, s: where.s, d: where.d, gear, lap, place, flags,
-      brake: !!(flags & 1), boost: !!(flags & 2), shield: !!(flags & 4), off: !!(flags & 8), slide: !!(flags & 16), gas: !!(flags & 128),
-      spin: !!(flags & 256), slow: !!(flags & 512), level: flags & 2048 ? 2 : flags & 1024 ? 1 : 0,
+      id, x: now.x, y: now.y, z: now.z, h: now.h, u, st: now.st, s: where.s, d: where.d, gear, lap, place, flags,
+      brake: !!(flags & 1), boost: !!(flags & (2 | 8192)), shield: !!(flags & 4), off: !!(flags & 8), slide: !!(flags & 16), gas: !!(flags & 128),
+      spin: !!(flags & 256), slow: !!(flags & 512), star: !!(flags & 8192), trick: !!(flags & 16384), level: flags & 4096 ? 3 : flags & 2048 ? 2 : flags & 1024 ? 1 : 0,
     };
   }
 
@@ -564,8 +559,8 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
         const k = state.phase === 'countdown' || state.phase === 'racing' ? Math.min(1, acc / STEP) : 1;
         car = {
           id, x: prev.x + (pred.x - prev.x) * k + error.x, y: prev.y + (pred.y - prev.y) * k + error.y, h: prev.h + wrap(pred.h - prev.h) * k + error.h,
-          u: pred.u, st: pred.st, s: pred.s, d: pred.d, gear: pred.gear, lap: row[7], place: row[10], flags: row[6],
-          brake: !!pred.brake, boost: pred.boost || pred.turbo > 0, shield: pred.shield > 0, off: pred.off > 1, slide: !!pred.slide, gas: !!pred.gas,
+          z: heightOf(pred), u: pred.u, st: pred.st, s: pred.s, d: pred.d, gear: pred.gear, lap: row[7], place: row[10], flags: row[6],
+          brake: !!pred.brake, boost: pred.turbo > 0 || pred.star > 0, star: pred.star > 0, trick: !!pred.trick, shield: pred.shield > 0, off: pred.off > 1, slide: !!pred.slide, gas: !!pred.gas,
           spin: pred.spin > 0, slow: pred.slow > 0, level: driftLevel(pred),
         };
         shown.set(id, { x: car.x, y: car.y, h: car.h, st: car.st, i: pred.i });
@@ -583,27 +578,36 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   const order = (list) => [...list].sort((a, b) => (a.place || 99) - (b.place || 99) || gone(b) - gone(a));
 
   function paintDash(car, own) {
-    const nitro = own ? own.nitro : 0;
-    const lit = Math.round(nitro * 15);
-    [...gauge.children].forEach((bar, i) => bar.classList.toggle('on', i < lit));
-    gauge.classList.toggle('burn', !!(own && own.boost));
+    const coins = own ? own.coins : 0;
+    [...gauge.children].forEach((coin, i) => coin.classList.toggle('on', i < coins));
+    gauge.classList.toggle('max', coins >= MAX_COINS);
     gauge.style.visibility = own ? '' : 'hidden';
     speed.textContent = String(Math.round(Math.abs(car.u) * 3.6));
-    const item = own ? me?.item : null;
-    slotIcon.textContent = item ? ITEMS[item].icon : '?';
-    slotName.textContent = item ? (root.classList.contains('touch') ? ITEMS[item].name : `E · ${ITEMS[item].name}`) : 'chưa có đồ';
+    let item = own ? me?.item : null;
+    const spinning = !!item && me.roll > 0;
+    if (rolling && !spinning && item) {
+      sound.play('pickup');
+      slot.classList.remove('pop');
+      void slot.offsetWidth;
+      slot.classList.add('pop');
+      say(`${ITEMS[item].icon} ${ITEMS[item].name}`, 800);
+    }
+    rolling = spinning;
+    const reel = Object.values(ITEMS);
+    const face = item ? (spinning ? reel[Math.floor(performance.now() / 90) % reel.length] : ITEMS[item]) : null;
+    const name = !item ? 'chưa có đồ' : spinning ? 'đang quay…' : `${face.name}${me.uses > 1 ? ` ×${me.uses}` : ''}`;
+    slotIcon.textContent = face?.icon ?? '?';
+    slotName.textContent = item && !spinning && !root.classList.contains('touch') ? `E · ${name}` : name;
     slot.classList.toggle('full', !!item);
-    pedals.item.textContent = item ? ITEMS[item].icon : 'ĐỒ';
-    pedals.item.classList.toggle('ready', !!item);
+    slot.classList.toggle('rolling', spinning);
+    pedals.item.textContent = face ? face.icon : 'ĐỒ';
+    pedals.item.classList.toggle('ready', !!item && !spinning);
     const level = own ? driftLevel(own) : car.level ?? 0;
-    meterFill.style.setProperty('--v', own?.drift ? Math.min(1, own.charge / DRIFT_LEVELS[1]) : 0);
-    for (const e of [meter, driftTag, pedals.drift]) { e.classList.toggle('lv1', level === 1); e.classList.toggle('lv2', level === 2); }
+    meterFill.style.setProperty('--v', own?.drift ? Math.min(1, own.charge / DRIFT_LEVELS[2]) : 0);
+    for (const e of [meter, driftTag, pedals.drift]) for (let i = 1; i <= 3; i++) e.classList.toggle(`lv${i}`, level === i);
     driftTag.classList.toggle('on', !!own?.drift);
-    nitroTag.classList.toggle('on', !!car.boost);
-    pedals.boost.classList.toggle('empty', !!own && own.nitro < .03);
     towTag.classList.toggle('on', !!(own && me?.tow > 0));
-    assistTag.textContent = steerOn ? 'TRỢ LÁI' : 'TRỢ PHANH';
-    assistTag.classList.toggle('on', !!(own && (steerOn || assist)));
+    starTag.classList.toggle('on', !!car.star);
   }
 
   function paintHud(ranking, focus, n, now) {
@@ -667,11 +671,11 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     if (racing && now >= bigUntil) {
       const here = track.samples[pointAt(track, focus.s).i];
       if (Math.cos(focus.h - here.h) < -.3 && Math.abs(focus.u) > 4) { icon = '⛔'; text = 'NGƯỢC CHIỀU'; cls = 'brake'; }
-      else if (!steerOn && offSince && now - offSince > 1500) { icon = '↺'; text = root.classList.contains('touch') ? 'Bấm ↺ để về đường' : 'Bấm R để về đường'; }
+      else if (offSince && now - offSince > 1500) { icon = '↺'; text = root.classList.contains('touch') ? 'Bấm ↺ để về đường' : 'Bấm R để về đường'; }
       else if (guide && focus.u > 15) {
         const next = nextCorner(track, focus.s);
-        // không trợ lái, không drift mà còn lao quá nhanh thì mới la phanh
-        const hard = !steerOn && !pred?.drift && focus.u > track.samples[pointAt(track, focus.s + 6 + focus.u * .12).i].speed * 1.3 + 1.5;
+        // không drift mà còn lao quá nhanh thì mới la phanh
+        const hard = !pred?.drift && focus.u > track.samples[pointAt(track, focus.s + 6 + focus.u * .12).i].speed * 1.3 + 1.5;
         if (next && next.dist < 130 && !pred?.drift) {
           icon = next.right ? '↱' : '↰';
           text = next.dist > 25 ? `Cua gắt · ${Math.round(next.dist / 10) * 10} m` : hard ? 'PHANH · DRIFT!' : 'DRIFT!';
@@ -727,7 +731,7 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
   function paintNames(list, ranking, focus, camNow) {
     // xe gần được đặt tên trước; tên nào đè lên tên đã đặt thì ẩn, trừ khi đang cà khịa
     const placed = [];
-    for (const { c, at } of list.map((c) => ({ c, at: world.project(c.x, c.y) })).sort((a, b) => a.at.far - b.at.far)) {
+    for (const { c, at } of list.map((c) => ({ c, at: world.project(c.x, c.y, 2.1 + (c.z ?? 0)) })).sort((a, b) => a.at.far - b.at.far)) {
       let tag = labels.get(c.id);
       if (!tag) { tag = el('div'); tag.append(el('em'), el('span')); labels.set(c.id, tag); names.append(tag); }
       const loud = shouts.get(c.id);
@@ -794,7 +798,15 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
     const n = Math.floor(est);
     const camNow = state.phase === 'countdown' && n < -100 ? 'orbit' : self && !self.place ? cam : self && !done ? 'orbit' : spectate;
     const lit = state.phase === 'countdown' && n < 0 ? clamp(Math.floor((n + 100) / 18) + 1, 0, 5) : 0;
-    world.frame(dt, { cars: list, focus: focus.id, cam: camNow, lights: lit, guide: guide && focus === self && !self.place && state.phase !== 'result', boxes: latest.boxes, objects: latest.objects });
+    world.frame(dt, { cars: list, focus: focus.id, cam: camNow, lights: lit, guide: guide && focus === self && !self.place && state.phase !== 'result', boxes: latest.boxes, coins: latest.coins, objects: latest.objects });
+    // ngay sau khi vẽ thì mới đọc được hình; chỉ quay khi mình còn đang đua
+    highlights.capture(now, !!self && !self.place && (state.phase === 'countdown' || state.phase === 'racing'));
+    if (self && !self.place && state.phase === 'racing') {
+      const rank = ranking.indexOf(self) + 1;
+      if (rank === 1 && rankWas > 1 && n > 100) highlights.mark('lead', 60, '🥇 Vượt lên dẫn đầu', 0);
+      rankWas = rank;
+    }
+    pedals.gas.hidden = autoGas && !(state.phase === 'countdown' && n < 0); // tự ga vẫn phải có nút để canh xuất phát tên lửa
 
     if (lit !== litBefore) {
       if (lit > litBefore) sound.play('beep');
@@ -862,8 +874,9 @@ export function createGp({ send, toast, buzz, sound, view, onChange }) {
       step.append(el('span', '', row.name), el('b', '', String(i + 1)));
       podium.append(step);
     }
-    card.append(el('h2', '', winner?.time != null ? `${winner.name} thắng chặng!` : 'Không ai về kịp!'), podium, table, facts, actions);
+    card.append(el('h2', '', winner?.time != null ? `${winner.name} thắng chặng!` : 'Không ai về kịp!'), podium, highlights.strip, table, facts, actions);
     result.replaceChildren(card);
+    highlights.show();
   }
 
   return {

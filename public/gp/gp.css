@@ -1,4 +1,4 @@
-/* Đua Công Thức: sân 3D phủ kín màn, bảng số kiểu truyền hình đua xe nổi bên trên. */
+/* Đua Kart: sân 3D phủ kín màn, bảng số kiểu truyền hình đua xe nổi bên trên. */
 #gp { position: fixed; inset: 0; z-index: 4; background: #05070c; color: #fff; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
 #gp > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #gp.over .gtower, #gp.over .gtiming, #gp.over .gfeed, #gp.over .gmap, #gp.over .gnames, #gp.over .ghelp, #gp.over .gcoach, #gp.over .glights, #gp.over .gcorner { visibility: hidden; }
@@ -66,12 +66,12 @@
 .gmap circle { stroke: #05070c; stroke-width: 1.2; }
 .gmap circle.me { stroke: #fff; stroke-width: 2; }
 
-.gdash { position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: 270px; display: grid; grid-template-columns: 62px 1fr 62px; grid-template-areas: 'nitro nitro nitro' 'slot read meter' 'tags tags tags'; align-items: center; gap: 5px 8px; padding: 8px 12px; background: linear-gradient(#141a26e6, #070a10f0); border: 1px solid #ffffff2b; border-radius: 30px 30px 14px 14px; pointer-events: none; box-shadow: 0 8px 24px #0008; }
-/* thanh nitro: cam khi đang đầy dần, xanh lửa khi đang đốt */
-.gnitro { grid-area: nitro; display: flex; justify-content: center; gap: 3px; }
-.gnitro i { width: 12px; height: 9px; border-radius: 2px; background: #ffffff1f; transform: skewX(-18deg); }
-.gnitro i.on { background: #ffb31a; box-shadow: 0 0 6px #ff8a00; }
-.gnitro.burn i.on { background: #6fe4ff; box-shadow: 0 0 8px #1fb6ff; }
+.gdash { position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: 270px; display: grid; grid-template-columns: 62px 1fr 62px; grid-template-areas: 'coins coins coins' 'slot read meter' 'tags tags tags'; align-items: center; gap: 5px 8px; padding: 8px 12px; background: linear-gradient(#141a26e6, #070a10f0); border: 1px solid #ffffff2b; border-radius: 30px 30px 14px 14px; pointer-events: none; box-shadow: 0 8px 24px #0008; }
+/* hàng xu đang cầm: mỗi xu là thêm chút tốc độ, đủ mười thì sáng rực */
+.gcoins { grid-area: coins; display: flex; justify-content: center; gap: 4px; }
+.gcoins i { width: 13px; height: 13px; box-sizing: border-box; border-radius: 50%; border: 2px solid #ffffff2b; }
+.gcoins i.on { border-color: #fff0a8; background: radial-gradient(#8a5300 0 26%, #ffc61a 34%); }
+.gcoins.max i.on { box-shadow: 0 0 8px #ffd21a; }
 /* ô đồ: trống thì mờ, có đồ thì sáng vàng */
 .gslot { grid-area: slot; display: grid; justify-items: center; align-content: center; width: 62px; height: 62px; border-radius: 14px; border: 2px solid #ffffff2b; background: #00000066; }
 .gslot b { font: 700 30px/1.15 var(--body); color: #ffffff40; }
@@ -80,20 +80,26 @@
 .gslot.full b { color: #fff; }
 .gslot.full small { color: #ffe9a0; }
 .gslot.pop { animation: gpop .4s cubic-bezier(.2, 2.2, .4, 1); }
+/* đang quay: món chạy vùn vụt trong ô */
+.gslot.rolling b { animation: groll .09s linear infinite; }
+@keyframes groll { from { transform: translateY(-7px); opacity: .5; } to { transform: translateY(5px); } }
 .gread { grid-area: read; display: grid; justify-items: center; }
 .gspeed { font: italic 700 46px/1 var(--display); }
 .gread small { font-size: 10px; letter-spacing: .14em; color: #8f9bb0; }
 /* cột nạp drift: đầy tới vạch nào thì buông ra được cú bứt cỡ đó */
 .gmeter { grid-area: meter; justify-self: center; position: relative; width: 14px; height: 56px; border-radius: 7px; background: #ffffff1a; overflow: hidden; }
-.gmeter::after { content: ''; position: absolute; left: 0; right: 0; bottom: 43%; height: 2px; background: #ffffff70; }
+.gmeter::before, .gmeter::after { content: ''; position: absolute; z-index: 1; left: 0; right: 0; bottom: 27%; height: 2px; background: #ffffff70; }
+.gmeter::after { bottom: 59%; }
 .gmeter u { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--v, 0) * 100%); background: #ffffffb0; }
 .gmeter.lv1 u { background: #35b6ff; }
 .gmeter.lv2 u { background: #ff8a1f; }
+.gmeter.lv3 u { background: #ff4df0; }
 .gtags { grid-area: tags; display: flex; justify-content: center; gap: 5px; }
 .gtags em { font: 700 10px/17px var(--display); font-style: normal; padding: 0 7px; border-radius: 4px; border: 1px solid #ffffff30; color: #ffffff55; white-space: nowrap; }
 .gtags em.on { background: #2dff7a; border-color: #2dff7a; color: #04140a; }
 .gtags em.lv1.on { background: #35b6ff; border-color: #35b6ff; color: #03121f; }
 .gtags em.lv2.on { background: #ff8a1f; border-color: #ff8a1f; color: #1d0c00; }
+.gtags em.lv3.on { background: #ff4df0; border-color: #ff4df0; color: #210320; }
 
 /* sát trước xe và sát sau xe: treo ngay trên mặt đồng hồ tốc độ */
 .gbattle { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; align-items: center; gap: 3px; }
@@ -152,24 +158,21 @@
 #gp .gpad { width: 100%; height: 56px; min-height: 0; padding: 0; border-radius: 12px; border: 2px solid #ffffff55; background: #0a0e16b8; color: #fff; font: 700 15px var(--display); pointer-events: auto; touch-action: none; }
 #gp .gpad.brake, #gp .gpad.gas { height: 78px; background: #b3121bd0; }
 #gp .gpad.gas { background: #0c8f4ad0; }
-#gp .gpad.boost { background: #b9820ed0; }
-#gp .gpad.boost.empty { opacity: .45; }
 #gp .gpad.drift { height: 78px; background: #1668c4d0; }
 #gp .gpad.drift.lv1 { background: #35b6ff; border-color: #fff; color: #03121f; }
 #gp .gpad.drift.lv2 { background: #ff8a1f; border-color: #fff; color: #1d0c00; }
+#gp .gpad.drift.lv3 { background: #ff4df0; border-color: #fff; color: #210320; }
 #gp .gpad.item { background: #6b2fd0d0; }
 #gp .gpad.item.ready { font-size: 30px; border-color: #ffd23a; animation: gglow .6s ease-in-out infinite alternate; }
 @keyframes gglow { to { box-shadow: 0 0 16px #ffd23a; } }
-.gpads .item { grid-area: 1 / 1; }
-.gpads .boost { grid-area: 1 / 2; }
+.gpads .reset { grid-area: 1 / 1; }
+.gpads .item { grid-area: 1 / 2; }
 .gpads .brake { grid-area: 2 / 1; }
 .gpads .drift { grid-area: 2 / 2; }
 /* tắt tự ga thì bàn đạp ga chiếm nguyên hàng dưới, dưới ngón cái */
 .gpads .gas { grid-area: 3 / 1 / auto / 3; }
 #gp .gpad.gas { height: 62px; }
 @media (min-height: 481px) { #gp.touch:has(.gas:not([hidden])) .gdash { bottom: 228px; } #gp.touch:has(.gas:not([hidden])) .gintro, #gp.touch:has(.gas:not([hidden])) .gcoach { bottom: 340px; } }
-/* đặt lại xe chỉ có khi tắt trợ lái: nằm nổi phía trên cột phải để khỏi chạm bảng số */
-#gp .gpad.reset { position: absolute; right: 0; bottom: calc(100% + 8px); width: 74px; }
 #gp .gpad:active { filter: brightness(1.5); }
 
 /* chạm: hai góc dưới là tay lái và bàn đạp, bảng số dời lên trên, bản đồ lên góc */
@@ -205,7 +208,7 @@
 @media (max-height: 480px) {
   #gp.touch .gdash { bottom: 6px; transform: translateX(-50%) scale(.7); }
   /* thấp quá: thu nút lại để hàng trên không đè tin chạy, kể cả khi có thêm bàn đạp ga */
-  #gp .gpad.item, #gp .gpad.boost { height: 44px; }
+  #gp .gpad.item, #gp .gpad.reset { height: 44px; }
   #gp .gpad.brake, #gp .gpad.drift { height: 58px; }
   #gp .gpad.gas { height: 46px; }
   .gtower { top: 58px; }
@@ -242,6 +245,11 @@
 .gpodium .p1 b { height: 66px; background: linear-gradient(#ffe27a, #c9981f); }
 .gpodium .p2 b { height: 52px; background: linear-gradient(#e8eef7, #9aa6b8); }
 .gpodium .p3 b { height: 42px; background: linear-gradient(#e8ad78, #9c5d2c); }
+.gshots { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 12px; }
+.gshots figure { flex: 1 1 140px; max-width: 200px; min-width: 0; margin: 0; cursor: pointer; }
+.gshots figure.big { flex-basis: 100%; max-width: 400px; }
+.gshots img, .gshots video { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 8px; border: 1px solid #ffffff2b; }
+.gshots figcaption { margin-top: 2px; text-align: center; font-size: 11px; color: #c3ccda; }
 .gcard table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .gcard th { color: #8f9bb0; font-weight: 500; text-align: left; font-size: 11px; }
 .gcard th, .gcard td { padding: 4px 4px; border-bottom: 1px solid #ffffff1a; white-space: nowrap; }

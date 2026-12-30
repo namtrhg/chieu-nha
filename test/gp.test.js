@@ -5,11 +5,10 @@ import { WebSocket } from 'ws';
 import { createGame } from '../server.js';
 import { GpRace, gridSlot } from '../shared/gp/race.js';
 import { gpBotKeys, newDriver } from '../shared/gp/bot.js';
-import { KEY, driftLevel, newCar, step } from '../shared/gp/car.js';
+import { KEY, MAX_COINS, ROCKET, TOP, driftLevel, heightOf, newCar, step } from '../shared/gp/car.js';
 import { ITEMS } from '../shared/gp/items.js';
 import { CIRCUIT_IDS, locate, pointAt, randomCircuit, trackById } from '../shared/gp/track.js';
 import { createSplits, nextCorner } from '../public/gp/timing.js';
-import { brakeHelp, createSteerHelp } from '../public/gp/assist.js';
 
 /** Số ngẫu nhiên lặp lại được. */
 function seeded(a) {
@@ -59,7 +58,7 @@ test('xe: đạp ga thì lên số, phanh thì đứng lại, đèn đỏ thì c
   drive(car, KEY.gas, 20, t, { live: false });
   assert.ok(Math.hypot(car.x - x, car.y - y) < .1, 'chưa tắt đèn đã nhúc nhích');
   drive(car, KEY.gas, 80, t);
-  assert.ok(car.u > 45 && car.gear >= 4, `4 giây mới được ${car.u} m/s, số ${car.gear}`);
+  assert.ok(car.u > TOP * .9 && car.gear >= 6, `4 giây mới được ${car.u} m/s, số ${car.gear}`);
   const fast = car.u;
   drive(car, KEY.brake, 20, t);
   assert.ok(car.u < fast - 20, `phanh 1 giây chỉ còn ${car.u}`);
@@ -70,7 +69,7 @@ test('xe: cùng một chuỗi phím thì máy khách đoán ra đúng như máy 
   const a = onStraight(t), b = onStraight(t);
   const rand = seeded(5);
   for (let i = 0; i < 300; i++) {
-    const k = KEY.gas | (rand() < .3 ? KEY.left : 0) | (rand() < .3 ? KEY.right : 0) | (rand() < .2 ? KEY.boost : 0) | (rand() < .4 ? KEY.drift : 0);
+    const k = KEY.gas | (rand() < .3 ? KEY.left : 0) | (rand() < .3 ? KEY.right : 0) | (rand() < .4 ? KEY.drift : 0);
     step(a, { k, a: null }, t, { live: true });
     step(b, { k, a: null }, t, { live: true });
   }
@@ -92,11 +91,11 @@ test('chặng đua: lưới sau vạch, máy đua chạy trọn một vòng rồ
   assert.ok(race.over);
   const { rows, records } = race.results();
   assert.equal(rows.length, 6);
-  assert.ok(rows.every((r) => r.time > 30 && r.time < 120), JSON.stringify(rows.map((r) => r.time)));
+  assert.ok(rows.every((r) => r.time > 35 && r.time < 120), JSON.stringify(rows.map((r) => r.time)));
   assert.deepEqual(rows.map((r) => r.time), rows.map((r) => r.time).sort((a, b) => a - b));
   assert.equal(rows[0].points, 100);
   assert.ok(seen.has('finish'));
-  assert.ok(records.speed.kmh > 200);
+  assert.ok(records.speed.kmh > 160);
 });
 
 test('chặng đua: phím rác bị bỏ, chưa qua nửa vòng thì không ăn gian được vòng', () => {
@@ -132,31 +131,58 @@ function pinned(car, input, ticks, track) {
   return events;
 }
 /** Đặt xe của một người vào đúng chỗ trên đường. */
-const put = (race, p, s, d = 0, u = 40) => Object.assign(p.car, pointAt(race.track, s, d), { s, d, u });
+const put = (race, p, s, d = 0, u = 30) => Object.assign(p.car, pointAt(race.track, s, d), { s, d, u });
 
-test('drift: giữ đủ lâu rồi buông thì được bứt tốc, nhấp một cái thì không', () => {
+test('drift: nhấn thì nhún, giữ đủ lâu rồi buông thì được bứt tốc theo ba cấp, nhấp một cái thì không', () => {
   const t = trackById('vinh');
   const car = drive(onStraight(t), KEY.gas, 60, t);
   const keys = { k: KEY.gas | KEY.right | KEY.drift, a: null };
-  pinned(car, keys, 8, t);
-  assert.ok(car.drift === 1 && car.slide && car.nitro > .5, 'chưa vào drift');
+  assert.ok(pinned(car, keys, 1, t).includes('hop') && heightOf(car) > 0, 'chưa nhún');
+  pinned(car, keys, 7, t);
+  assert.ok(car.drift === 1 && car.slide && heightOf(car) === 0, 'chưa vào drift');
   const quick = { ...car };
   assert.ok(!pinned(quick, { k: KEY.gas, a: null }, 1, t).includes('turbo'));
   assert.equal(quick.turbo, 0);
-  pinned(car, keys, 30, t);
-  assert.equal(driftLevel(car), 2);
+  const got = [];
+  for (let i = 0; i < 50; i++) { pinned(car, keys, 1, t); if (driftLevel(car) !== got.at(-1)) got.push(driftLevel(car)); }
+  assert.deepEqual(got, [0, 1, 2, 3]);
   assert.ok(pinned(car, { k: KEY.gas, a: null }, 1, t).includes('turbo'));
-  assert.ok(car.turbo > 1 && !car.drift);
+  assert.ok(car.turbo > 1.4 && !car.drift);
 });
 
-test('nitro: giữ thì nhanh hơn hẳn và bình cạn dần', () => {
+test('bục nhảy: lao qua thì bay, bấm DRIFT trên không là làm trò, chạm đất được bứt', () => {
+  for (const id of CIRCUIT_IDS) {
+    const t = trackById(id);
+    for (const jump of t.jumps) {
+      for (const trick of [false, true]) {
+        const at = pointAt(t, jump.s - 3, 0);
+        const car = Object.assign(newCar(at.x, at.y, at.h, at.i), { s: jump.s - 3, u: 35 });
+        const events = [];
+        let high = 0;
+        for (let i = 0; i < 30; i++) {
+          events.push(...step(car, { k: KEY.gas | (trick && i === 6 ? KEY.drift : 0), a: null }, t, { live: true }));
+          high = Math.max(high, heightOf(car));
+        }
+        assert.ok(events.includes('jump') && high > 1.5 && car.air === 0, `${id} ${jump.s}: ${events} ${high}`);
+        assert.equal(events.includes('trick'), trick, `${id}: ${events}`);
+        assert.equal(events.includes('land'), !trick);
+      }
+    }
+  }
+});
+
+test('xuất phát tên lửa: bấm ga đúng lúc thì bứt, giữ từ sớm thì chết máy, không bấm thì thôi', () => {
   const t = trackById('vinh');
-  const plain = drive(onStraight(t), KEY.gas, 40, t);
-  const fast = drive({ ...plain }, KEY.gas | KEY.boost, 20, t);
-  assert.ok(fast.nitro < plain.nitro - .2);
-  assert.ok(fast.u > drive({ ...plain }, KEY.gas, 20, t).u + 5, 'đốt nitro mà không nhanh hơn');
-  drive(fast, KEY.gas | KEY.boost, 60, t);
-  assert.ok(!fast.boost && fast.nitro < .05, 'hết nitro mà vẫn bứt');
+  const start = (held) => {
+    const car = onStraight(t), events = [];
+    for (let i = 60; i > 0; i--) step(car, { k: i <= held ? KEY.gas : 0, a: null }, t, { live: false });
+    for (let i = 0; i < 16; i++) events.push(...step(car, { k: KEY.gas, a: null }, t, { live: true }));
+    return { car, events };
+  };
+  const plain = start(0), rocket = start(Math.round((ROCKET[0] + ROCKET[1]) / 2)), early = start(ROCKET[1] + 10);
+  assert.deepEqual(plain.events, []);
+  assert.ok(rocket.events.includes('rocket') && rocket.car.u > plain.car.u + 8, `${rocket.car.u} so với ${plain.car.u}`);
+  assert.ok(early.events.includes('stall') && early.car.u < 1, `${early.car.u}`);
 });
 
 test('vạch tăng tốc đẩy xe đi; bị quay mòng mòng thì phím không ăn', () => {
@@ -170,8 +196,30 @@ test('vạch tăng tốc đẩy xe đi; bị quay mòng mòng thì phím không 
   const car = drive(onStraight(t), KEY.gas, 40, t);
   const h = car.h, u = car.u;
   car.spin = 1.1;
-  drive(car, KEY.gas | KEY.boost | KEY.left, 15, t);
-  assert.ok(car.u < u - 15 && Math.abs(car.h - h) < .05 && !car.boost);
+  drive(car, KEY.gas | KEY.left, 15, t);
+  assert.ok(car.u < u - 15 && Math.abs(car.h - h) < .05);
+});
+
+test('xu: chạy qua thì nhặt, mỗi xu chạy nhanh hơn một chút, ăn đòn thì rơi', () => {
+  const race = new GpRace(entrants(1), { map: 'vinh', countdown: 0 });
+  race.n = 100;
+  const [a] = race.active(), coin = race.track.coins[0];
+  put(race, a, coin.s, coin.d);
+  race.takeCoins(race.active());
+  race.takeCoins(race.active());
+  assert.equal(a.car.coins, 1);
+  assert.equal(race.snapshot().cx[0], '0');
+  race.n += 121;
+  assert.equal(race.snapshot().cx[0], '1');
+  a.car.coins = MAX_COINS;
+  race.n++;
+  race.takeCoins(race.active());
+  assert.equal(a.car.coins, MAX_COINS);
+  race.zap(a, null, 'dua');
+  assert.equal(a.car.coins, MAX_COINS - 3);
+  const t = race.track;
+  const poor = drive(onStraight(t), KEY.gas, 100, t), rich = drive(Object.assign(onStraight(t), { coins: MAX_COINS }), KEY.gas, 100, t);
+  assert.ok(rich.u > poor.u + 4, `${rich.u} so với ${poor.u}`);
 });
 
 test('hộp quà: chạy qua thì được một món, hộp biến mất rồi mọc lại', () => {
@@ -183,6 +231,9 @@ test('hộp quà: chạy qua thì được một món, hộp biến mất rồi 
   put(race, a, box.s, box.d);
   race.pickUp(race.active());
   assert.ok(ITEMS[a.item] && race.own(a.id).item === a.item);
+  const got = a.item;
+  race.use(a);
+  assert.equal(a.item, got, 'hộp chưa quay xong mà đã dùng được');
   const snap = race.snapshot();
   assert.equal(snap.bx[0], '0');
   assert.equal(snap.bx.length, race.track.boxes.length);
@@ -225,6 +276,22 @@ test('đồ chọc nhau: vỏ dưa, dép bay, loa phường; nón bảo hiểm �
     a.item = 'loa'; race.use(a);
     assert.ok(!b.car.slow && !b.car.shield && !a.zaps);
     assert.ok(types(race).includes('block'));
+  }
+  { // chùm ớt dùng được ba lần
+    const { race, a } = fresh();
+    a.item = 'ot3'; a.uses = ITEMS.ot3.uses;
+    for (let i = 3; i > 0; i--) { assert.equal(a.item, 'ot3'); a.car.turbo = 0; race.use(a); assert.ok(a.car.turbo > 1); }
+    assert.equal(a.item, null);
+  }
+  { // cà phê đậm: không ăn đòn, tông ai người đó văng
+    const { race, a, b } = fresh();
+    put(race, a, 100); put(race, b, 102);
+    a.item = 'cf'; race.use(a);
+    race.zap(a, b, 'dep');
+    assert.ok(!a.car.spin);
+    race.collide(race.active());
+    assert.ok(b.car.spin > 0 && !a.car.spin && a.zaps === 1);
+    assert.ok(types(race).includes('hit:cf'));
   }
   { // loa chỉ làm chậm người đang chạy trước
     const { race, a, b } = fresh();
@@ -357,65 +424,3 @@ test('phòng Đua Công Thức qua mạng: chọn đường, thêm máy, đua, c
 });
 
 /** Chạy một vòng chỉ với trợ lái; push là phím trái phải người chơi giữ. */
-function assistedLap(map, push) {
-  const race = new GpRace(entrants(1), { map, countdown: 0, laps: 1 });
-  const me = race.racers.get('p0'), pilot = createSteerHelp();
-  let seq = 0, off = 0, walls = 0;
-  while (!me.place && race.n < 3000) {
-    const { a, reset } = pilot.drive(race.track, me.car, push(race.n));
-    const k = brakeHelp(race.track, me.car, KEY.gas | (reset ? KEY.reset : 0), true);
-    race.input('p0', { s: ++seq, k, a });
-    race.tick();
-    walls += race.snapshot().ev.filter((e) => e[0] === 'wall').length;
-    if (me.car.off > 1) off++;
-  }
-  return { done: !!me.place, off: off / race.n, walls };
-}
-
-test('trợ lái: không đụng phím vẫn chạy trọn vòng trên đường', () => {
-  for (const map of CIRCUIT_IDS) {
-    const run = assistedLap(map, () => 0);
-    assert.ok(run.done && run.off < .05 && run.walls === 0, `${map}: ${JSON.stringify(run)}`);
-  }
-});
-
-test('trợ lái: giữ rịt một bên cũng không lao vào rào', () => {
-  for (const map of CIRCUIT_IDS) for (const side of [-1, 1]) {
-    const run = assistedLap(map, () => side);
-    assert.ok(run.done && run.off < .2 && run.walls <= 2, `${map} ${side}: ${JSON.stringify(run)}`);
-  }
-});
-
-test('trợ lái: bấm trái phải thì xe dạt đúng bên, buông thì trôi về đường đẹp', () => {
-  const track = trackById('vinh');
-  const lineGap = (car) => car.d - track.samples[car.i].line;
-  const race = new GpRace(entrants(1), { map: 'vinh', countdown: 0 });
-  const car = race.racers.get('p0').car, pilot = createSteerHelp();
-  let seq = 0;
-  const go = (push, ticks) => {
-    for (let i = 0; i < ticks; i++) {
-      const { a } = pilot.drive(track, car, push);
-      race.input('p0', { s: ++seq, k: KEY.gas, a });
-      race.tick();
-    }
-  };
-  Object.assign(car, pointAt(track, 40), { s: 40, d: 0 });
-  go(0, 20);
-  const before = lineGap(car);
-  go(1, 25);
-  const pushed = lineGap(car);
-  assert.ok(pushed - before > 1.5, `dạt được ${pushed - before}`);
-  go(0, 90);
-  assert.ok(Math.abs(lineGap(car)) < Math.abs(pushed) / 2, `còn lệch ${lineGap(car)}`);
-});
-
-test('trợ lái: quay ngược đầu hai giây thì xin đặt lại xe', () => {
-  const track = trackById('doi');
-  const at = pointAt(track, 300);
-  const car = newCar(at.x, at.y, at.h + Math.PI, at.i);
-  car.s = 300;
-  const pilot = createSteerHelp();
-  let asked = 0;
-  for (let i = 0; i < 60; i++) if (pilot.drive(track, car, 0).reset) asked++;
-  assert.equal(asked, 1);
-});

@@ -40,7 +40,7 @@ export const DEFAULT_TIMES = {
   emote: 2500, // mỗi người làm động tác cách nhau ít nhất chừng này
   face: 1500,  // bị ném tới tấp: giữ một mặt gấu trúc ít nhất chừng này cho kịp đọc
   tick: 50, countdown: COUNTDOWN_TICKS, raceTicks: RACE_TICKS, // Chaos Race: 20 tick mỗi giây
-  gpCountdown: GP_COUNTDOWN, gpTicks: GP_TICKS, // Đua Công Thức
+  gpCountdown: GP_COUNTDOWN, gpTicks: GP_TICKS, // Đua Kart
   finished: 2500, podium: 30000, // đua xong: treo chữ HẾT GIỜ, rồi bảng kết quả chừng này
 };
 // Hai trò đua chạy chung một đường ống phòng; khác nhau ở luật, đường và máy đua

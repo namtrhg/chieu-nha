@@ -1,5 +1,5 @@
-// Xe công thức dựng hoàn toàn bằng mã: thân lượn theo tiết diện, cánh nhiều tầng, halo, bánh có mâm và hông lốp.
-// Xe quay mũi về +X, bên phải tay lái là +Z. Đội và màu sơn là của riêng trò này, không lấy của ai.
+// Xe kart dựng hoàn toàn bằng mã: mũi tròn, ốp hông, máy và ống xả sau đuôi, bánh mập, người lái ngồi lộ thiên.
+// Xe quay mũi về +X, bên phải tay lái là +Z. Đội, màu sơn và người lái là của riêng trò này, không lấy của ai.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -37,33 +37,27 @@ const carbonTexture = () => canvasTexture(64, 64, (g) => {
   }
 }, { repeat: true });
 
-/** Sơn thân xe: u chạy từ đuôi tới mũi, giữa ảnh là nóc, 1/4 và 3/4 là hai hông. */
+/** Sơn mũi và ốp hông: u chạy từ đuôi tới mũi, giữa ảnh là nóc, 1/4 và 3/4 là hai hông. */
 const liveryTexture = (team, number) => canvasTexture(1024, 512, (g, w, h) => {
   g.fillStyle = team.main; g.fillRect(0, 0, w, h);
-  // bụng xe tối màu
   g.fillStyle = team.dark; g.fillRect(0, 0, w, h * .1); g.fillRect(0, h * .9, w, h * .1);
-  // sọc dọc nóc
-  g.fillStyle = team.trim; g.fillRect(0, h * .485, w, h * .03);
-  g.fillRect(w * .78, h * .42, w * .22, h * .16);
+  g.fillStyle = team.trim; g.fillRect(0, h * .47, w, h * .06);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  // số xe trên mũi, đọc từ ghế lái
+  g.save();
+  g.translate(w * .82, h * .5); g.rotate(Math.PI / 2);
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, 54, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#111'; g.font = 'italic 900 62px system-ui, sans-serif'; g.fillText(String(number), 0, 4);
+  g.restore();
   for (const [side, flip] of [[.75, false], [.25, true]]) {
     g.save();
-    g.translate(w / 2, h * side);
+    g.translate(w * .5, h * side);
     if (flip) g.rotate(Math.PI);
-    const dir = flip ? -1 : 1; // hông bên kia vẽ ngược nên toạ độ dọc thân cũng ngược
-    g.fillStyle = team.trim;
-    g.beginPath();
-    g.moveTo(-w * .5 * dir, h * .07); g.lineTo(w * .1 * dir, h * .07); g.lineTo(w * .24 * dir, -h * .02);
-    g.lineTo(w * .2 * dir, -h * .02); g.lineTo(w * .07 * dir, h * .04); g.lineTo(-w * .5 * dir, h * .04);
-    g.fill();
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 6;
-    g.font = 'italic 900 76px system-ui, sans-serif';
-    g.strokeText(String(number), w * .2 * dir, -h * .035); g.fillText(String(number), w * .2 * dir, -h * .035);
-    g.font = 'italic 800 42px system-ui, sans-serif';
-    g.fillText('XÓM QUẬY', -w * .1 * dir, -h * .03);
-    g.font = '700 24px system-ui, sans-serif';
-    g.fillStyle = team.trim;
-    g.fillText(team.name.toUpperCase(), -w * .3 * dir, h * .11);
+    g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 7;
+    g.font = 'italic 900 58px system-ui, sans-serif';
+    g.strokeText('XÓM QUẬY', 0, -4); g.fillText('XÓM QUẬY', 0, -4);
+    g.fillStyle = team.trim; g.font = '800 30px system-ui, sans-serif';
+    g.fillText(team.name.toUpperCase(), 0, 46);
     g.restore();
   }
 });
@@ -90,10 +84,10 @@ function materials(low) {
     carbon: new THREE.MeshStandardMaterial({ map: carbon, metalness: .55, roughness: .36, envMapIntensity: .9 }),
     black: new THREE.MeshStandardMaterial({ color: '#0b0b0d', roughness: .75 }),
     metal: new THREE.MeshStandardMaterial({ color: '#8d939b', metalness: .95, roughness: .3 }),
-    rim: new THREE.MeshStandardMaterial({ color: '#24262b', metalness: .9, roughness: .28 }),
+    rim: new THREE.MeshStandardMaterial({ color: '#c9ced6', metalness: .9, roughness: .3 }),
     tyre: new THREE.MeshStandardMaterial({ map: tyreTexture(), roughness: .9, metalness: 0 }),
-    visor: new THREE.MeshStandardMaterial({ color: '#0c1322', metalness: 1, roughness: .08 }),
-    glass: new THREE.MeshStandardMaterial({ color: '#cfe6ff', metalness: 1, roughness: .05 }),
+    skin: new THREE.MeshStandardMaterial({ color: '#f1c29a', roughness: .65 }),
+    white: new THREE.MeshStandardMaterial({ color: '#f7f7f4', roughness: .4 }),
   };
   return shared;
 }
@@ -150,25 +144,6 @@ function loft(stations, { around = 24, smooth = 5, uFrom = null, uTo = null } = 
   return geo;
 }
 
-/** Cánh khí động: tiết diện cong kéo ngang theo sải, hai đầu vuốt về sau và vểnh lên. */
-function wing(chord, span, { thick = .035, sweep = 0, lift = 0, angle = 0 } = {}) {
-  const shape = new THREE.Shape();
-  shape.moveTo(chord / 2, 0);
-  shape.quadraticCurveTo(chord * .28, thick * 1.1, -chord / 2, thick * .25);
-  shape.lineTo(-chord / 2, 0);
-  shape.quadraticCurveTo(chord * .2, -thick * .2, chord / 2, 0);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: span, bevelEnabled: false, steps: 16, curveSegments: 6 });
-  geo.translate(0, 0, -span / 2);
-  geo.rotateZ(angle);
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const t = Math.abs(p.getZ(i)) / (span / 2);
-    p.setXY(i, p.getX(i) - sweep * t * t, p.getY(i) + lift * t * t * t);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
 /** Tấm phẳng cắt theo hình nhìn ngang (x, y), dày `thick` theo z. */
 function plate(points, thick, z = 0) {
   const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
@@ -186,7 +161,7 @@ function slab(points, thick, y) {
 }
 
 const up = new THREE.Vector3(0, 1, 0);
-/** Thanh tròn (hoặc dẹt) nối hai điểm: tay đòn treo, trụ đỡ. */
+/** Thanh tròn (hoặc dẹt) nối hai điểm: trục, tay chân. */
 function rod(a, b, radius, flat = 1) {
   const from = new THREE.Vector3(...a), to = new THREE.Vector3(...b), dir = to.clone().sub(from), length = dir.length();
   const geo = new THREE.CylinderGeometry(radius, radius, length, 8, 1);
@@ -208,103 +183,96 @@ const merge = (list) => mergeGeometries(list.map((g) => (g.index ? g.toNonIndexe
 let bodyParts = null;
 function parts() {
   if (bodyParts) return bodyParts;
-  // mũi và khoang lái
+  const tube = (points, radius) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), 24, radius, 10);
+  const ball = (radius, x, y, z) => new THREE.SphereGeometry(radius, 14, 10).translate(x, y, z);
+
+  // mũi tròn và hai ốp hông, sơn chung một ảnh
+  const uv = { uFrom: -2, uTo: 2.2 };
   const nose = loft([
-    [2.86, .07, .25, .31, 2.2, 0], [2.62, .12, .23, .37, 2.4, 0], [2.0, .19, .24, .49, 2.6, 0], [1.3, .28, .18, .62, 2.8, 0],
-    [.72, .37, .12, .70, 3, 0], [.35, .43, .10, .66, 3.2, 0], [-.3, .45, .10, .66, 3.2, 0], [-.55, .42, .10, .78, 3, 0],
-  ], { uFrom: -2.3, uTo: 2.86 });
-  // nắp máy vuốt về đuôi, trên có cửa hút gió
-  const cover = loft([
-    [-.42, .17, .55, 1.08, 2.4, 0], [-.6, .26, .30, 1.06, 2.4, 0], [-1.05, .28, .18, .88, 2.6, 0], [-1.6, .20, .20, .66, 2.6, 0],
-    [-2.05, .12, .26, .50, 2.6, 0], [-2.3, .08, .30, .44, 2.4, 0],
-  ], { uFrom: -2.3, uTo: 2.86 });
-  // hai hông: miệng gió to phía trước, thót dần về đuôi
+    [2.15, .18, .24, .42, 2.6, 0], [1.95, .38, .2, .58, 3, 0], [1.45, .46, .2, .70, 3, 0], [1.0, .42, .2, .76, 3, 0], [.72, .34, .22, .66, 3, 0],
+  ], uv);
   const pods = both((side) => loft([
-    [.62, .24, .26, .60, 3.4, side * .66], [.35, .31, .14, .62, 3, side * .66], [-.3, .32, .10, .58, 2.8, side * .62],
-    [-.95, .23, .10, .44, 2.6, side * .50], [-1.55, .10, .12, .30, 2.4, side * .36],
-  ], { uFrom: -2.3, uTo: 2.86 }));
-  const fin = plate([[-.5, .98], [-1.05, 1.06], [-1.85, .80], [-1.9, .55], [-1.3, .66], [-.6, .9]], .025);
-  const paint = merge([nose, cover, ...pods, fin]);
+    [.86, .12, .24, .46, 3, side * .8], [.6, .25, .18, .62, 3.4, side * .82], [0, .28, .18, .68, 3.4, side * .83],
+    [-.55, .23, .18, .62, 3.4, side * .8], [-.78, .1, .24, .46, 3, side * .76],
+  ], uv));
+  const paint = merge([nose, ...pods]);
 
-  // cánh trước: ba tầng và hai tấm chắn đầu cánh
-  const frontPaint = merge([
-    wing(.24, 1.9, { sweep: .2, lift: .03, angle: -.32 }).translate(2.42, .235, 0),
-    ...both((side) => plate([[2.78, .08], [2.66, .30], [2.14, .40], [2.02, .36], [2.02, .08]], .03, side * .965)),
-  ]);
-  const rearPaint = merge([
-    ...both((side) => plate([[-2.12, .98], [-2.56, 1.02], [-2.62, .72], [-2.42, .42], [-2.26, .45], [-2.2, .74]], .028, side * .56)),
-    wing(.36, 1.1, { thick: .05, angle: -.18 }).translate(-2.34, .86, 0),
-  ]);
-
+  // sàn, ghế, lòng máy, trục lái, miệng ống xả
   const carbon = merge([
-    // sàn xe và mép sàn
-    slab([[1.35, -.34], [.75, -.93], [-1.0, -.93], [-1.2, -.66], [-1.9, -.5], [-2.35, -.46], [-2.35, .46], [-1.9, .5], [-1.2, .66], [-1.0, .93], [.75, .93], [1.35, .34]], .05, .07),
-    ...both((side) => box(1.5, .09, .03, -.12, .14, side * .92)),
-    // bộ khuếch tán dưới đuôi
-    ...[-.34, -.17, 0, .17, .34].map((z) => plate([[-2.0, .08], [-2.5, .28], [-2.5, .08]], .015, z)),
-    wing(.3, 1.9, { sweep: .18, angle: -.1 }).translate(2.62, .14, 0), // tầng dưới cùng của cánh trước
-    ...both((side) => rod([2.6, .3, side * .1], [2.52, .16, side * .3], .022, 2.2)),
-    wing(.2, .92, { angle: -.25 }).translate(-2.3, .5, 0),
-    ...both((side) => rod([-2.1, .42, side * .1], [-2.3, .86, side * .12], .022, 2.6)),
-    // tay đòn treo trước và sau
-    ...both((side) => merge([
-      rod([2.12, .46, side * .16], [1.93, .50, side * .78], .018, 2), rod([1.52, .48, side * .22], [1.9, .50, side * .78], .018, 2),
-      rod([2.1, .22, side * .14], [1.93, .24, side * .80], .018, 2), rod([1.45, .2, side * .24], [1.9, .24, side * .80], .018, 2),
-      rod([1.9, .26, side * .76], [1.62, .55, side * .22], .02), rod([1.66, .38, side * .3], [1.72, .36, side * .78], .014),
-      rod([-1.3, .44, side * .2], [-1.58, .48, side * .72], .022, 2), rod([-1.95, .42, side * .14], [-1.62, .48, side * .72], .022, 2),
-      rod([-1.25, .2, side * .3], [-1.58, .24, side * .72], .022, 2), rod([-1.6, .32, side * .12], [-1.6, .34, side * .76], .045),
-    ])),
-    // gương và cuống gương
-    ...both((side) => merge([rod([.55, .58, side * .4], [.6, .76, side * .66], .014), box(.09, .09, .2, .6, .8, side * .72)])),
-    // bộ phận camera trên nắp máy
-    box(.14, .06, .34, -.55, 1.16, 0), rod([-.55, 1.06, 0], [-.55, 1.15, 0], .025),
+    slab([[1.95, -.34], [.95, -.62], [-.95, -.62], [-1.75, -.44], [-1.75, .44], [-.95, .62], [.95, .62], [1.95, .34]], .12, .18),
+    rod([.95, .5, 0], [.34, .95, 0], .04),
+    ...both((side) => rod([-1.72, .55, side * .46], [-1.88, 1.14, side * .46], .04)),
   ]);
   const black = merge([
-    // miệng hút gió hai hông, cửa hút trên đầu, lòng khoang lái
-    ...both((side) => box(.02, .24, .34, .635, .43, side * .66)),
-    box(.02, .2, .22, -.405, .9, 0),
-    slab([[.52, -.2], [.52, .2], [.2, .26], [-.38, .24], [-.38, -.24], [.2, -.26]], .02, .655),
-    box(.06, .16, .06, 1.98, .34, 0),
+    plate([[-.86, .24], [-.52, .24], [-.56, .46], [-.72, 1.08], [-.98, 1.04]], .66),
+    box(.62, .34, .72, -1.38, .5, 0),
+    ...both((side) => new THREE.CircleGeometry(.085, 16).rotateY(-Math.PI / 2).translate(-2.085, .76, side * .31)),
   ]);
   const metal = merge([
-    // ống xả
-    new THREE.CylinderGeometry(.07, .08, .22, 14, 1, true).rotateZ(Math.PI / 2).translate(-2.33, .4, 0),
-    // tay lái
-    box(.04, .12, .3, .33, .70, 0),
+    tube([[1.85, .32, -.78], [2.2, .3, -.48], [2.32, .3, 0], [2.2, .3, .48], [1.85, .32, .78]], .085),
+    tube([[-1.85, .36, -.82], [-2.0, .36, 0], [-1.85, .36, .82]], .08),
+    ...both((side) => rod([-1.45, .62, side * .28], [-2.08, .76, side * .31], .115)),
+    ...[-.22, 0, .22].map((z) => rod([-1.38, .66, z], [-1.38, .86, z], .085)),
+    ...both((side) => rod([1.4, .4, side * .2], [1.4, .4, side * .82], .06)),
+    ...both((side) => rod([-1.38, .5, side * .2], [-1.38, .5, side * .82], .075)),
   ]);
-  // vòng bảo vệ đầu (halo)
-  const hoop = new THREE.CatmullRomCurve3([[-.42, .86, .33], [.02, .95, .36], [.45, .96, .25], [.66, .95, 0], [.45, .96, -.25], [.02, .95, -.36], [-.42, .86, -.33]].map((p) => new THREE.Vector3(...p)));
-  const halo = merge([new THREE.TubeGeometry(hoop, 48, .038, 10), rod([.86, .62, 0], [.66, .95, 0], .035, .6), ...both((s) => rod([-.42, .86, s * .33], [-.5, .64, s * .34], .038))]);
+  const rim = tube([[-.985, 1.06, -.33], [-1.0, 1.1, 0], [-.985, 1.06, .33]], .05); // viền lưng ghế
+  const wing = box(.42, .07, 1.5, 0, 0, 0);
+  const ends = merge(both((side) => box(.46, .26, .06, 0, .02, side * .77)));
+  // vô lăng nằm trong mặt phẳng y–z, nan ngang
+  const wheelRing = merge([new THREE.TorusGeometry(.2, .032, 8, 28).rotateY(Math.PI / 2), box(.03, .04, .4, 0, 0, 0)]);
 
-  const flap = wing(.24, 1.1, { thick: .035, angle: -.52 }).translate(-.12, .02, 0); // gốc xoay ở mép trước
-  const frontFlap = wing(.2, 1.9, { sweep: .2, lift: .05, angle: -.5 }).translate(-.1, 0, 0);
+  // người lái: thân, tay chân (bộ đồ), đầu tròn đội mũ hở mặt
+  const suit = merge([
+    new THREE.CapsuleGeometry(.25, .34, 6, 14).rotateZ(.22).translate(-.5, .82, 0),
+    ...both((side) => merge([
+      rod([-.5, 1.04, side * .27], [-.12, .84, side * .36], .09), rod([-.12, .84, side * .36], [.27, .96, side * .19], .075),
+      ball(.095, -.12, .84, side * .36), ball(.11, -.5, 1.03, side * .26),
+      rod([-.48, .56, side * .17], [.2, .7, side * .22], .12), rod([.2, .7, side * .22], [.72, .44, side * .22], .1), ball(.11, .2, .7, side * .22),
+    ])),
+  ]);
+  const gloves = merge(both((side) => ball(.1, .28, .97, side * .19)));
+  const shoes = merge(both((side) => new THREE.CapsuleGeometry(.09, .14, 4, 10).rotateZ(-1.1).translate(.82, .44, side * .22)));
+  const skin = new THREE.SphereGeometry(.3, 24, 18);
+  const helmet = merge([
+    new THREE.SphereGeometry(.335, 28, 10, 0, Math.PI * 2, 0, Math.PI * .34),
+    new THREE.SphereGeometry(.335, 24, 10, -Math.PI * .64, Math.PI * 1.28, Math.PI * .34, Math.PI * .38),
+  ]);
+  const stripe = new THREE.TorusGeometry(.338, .032, 8, 28, Math.PI * .72).rotateZ(Math.PI * .24);
+  const white = merge(both((side) => ball(.078, .245, .02, side * .11)));
+  const pupil = merge([
+    ...both((side) => ball(.042, .31, .02, side * .11)),
+    new THREE.TorusGeometry(.085, .016, 6, 14, Math.PI).rotateZ(Math.PI).rotateY(Math.PI / 2).translate(.278, -.095, 0),
+  ]);
 
   // bánh: tiết diện lốp xoay tròn quanh trục
-  const tyre = (radius, width) => {
-    const h = width / 2;
+  const tyre = (width) => {
+    const h = width / 2, radius = .36;
     const profile = [[.232, -h + .025], [.3, -h], [radius - .045, -h], [radius - .012, -h + .028], [radius, -h + .085], [radius, 0],
       [radius, h - .085], [radius - .012, h - .028], [radius - .045, h], [.3, h], [.232, h - .025]];
-    const geo = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 36);
+    const geo = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 32);
     geo.rotateX(Math.PI / 2);
     return geo;
   };
   const dish = (width, side) => {
     const face = width / 2 - .045;
-    const cover = new THREE.LatheGeometry([[0, face + .035], [.05, face + .03], [.09, face - .015], [.19, face - .03], [.236, face + .012]].map(([r, y]) => new THREE.Vector2(r, y)), 28);
+    const cover = new THREE.LatheGeometry([[0, face + .06], [.07, face + .05], [.11, face - .005], [.19, face - .02], [.236, face + .012]].map(([r, y]) => new THREE.Vector2(r, y)), 24);
     cover.rotateX(Math.PI / 2);
     if (side < 0) cover.rotateY(Math.PI);
-    const spokes = Array.from({ length: 9 }, (_, i) => {
-      const a = i / 9 * Math.PI * 2;
-      return rod([Math.cos(a) * .06, Math.sin(a) * .06, side * (face + .012)], [Math.cos(a + .35) * .22, Math.sin(a + .35) * .22, side * (face - .005)], .011, .5);
+    const spokes = Array.from({ length: 5 }, (_, i) => {
+      const a = i / 5 * Math.PI * 2;
+      return rod([Math.cos(a) * .07, Math.sin(a) * .07, side * (face + .02)], [Math.cos(a) * .22, Math.sin(a) * .22, side * face], .028, .5);
     });
     const barrel = new THREE.CylinderGeometry(.233, .233, width - .1, 24, 1, true).rotateX(Math.PI / 2);
-    return merge([cover, barrel, ...spokes, new THREE.CylinderGeometry(.03, .03, .07, 8).rotateX(Math.PI / 2).translate(0, 0, side * (face + .045))]);
+    return merge([cover, barrel, ...spokes]);
   };
   const wheels = {};
-  for (const [name, width] of [['front', .38], ['rear', .48]]) {
-    wheels[name] = { tyre: tyre(.36, width), dish: { 1: dish(width, 1), [-1]: dish(width, -1) }, ring: new THREE.TorusGeometry(.243, .012, 8, 36), width };
+  for (const [name, width, radius] of [['front', .4, .4], ['rear', .5, .5]]) {
+    // lốp dựng theo bánh bán kính .36 rồi phóng theo mặt bánh, bề ngang giữ nguyên
+    const k = radius / .36, grow = (g) => g.scale(k, k, 1);
+    wheels[name] = { tyre: grow(tyre(width)), dish: { 1: grow(dish(width, 1)), [-1]: grow(dish(width, -1)) }, ring: grow(new THREE.TorusGeometry(.243, .014, 8, 32)), width, radius };
   }
-  bodyParts = { paint, frontPaint, rearPaint, carbon, black, metal, halo, flap, frontFlap, wheels };
+  bodyParts = { paint, carbon, black, metal, rim, wing, ends, wheelRing, suit, gloves, shoes, skin, helmet, stripe, white, pupil, wheels };
   return bodyParts;
 }
 
@@ -317,7 +285,7 @@ export function makeCar(index, { low = false } = {}) {
   const solid = paintMaterial(low, { color: team.main });
   const trim = paintMaterial(low, { color: mate ? '#f4f4f4' : team.trim });
   const group = new THREE.Group(), body = new THREE.Group();
-  group.rotation.order = 'YXZ';
+  group.rotation.order = 'YZX'; // xoay hướng trước, rồi mới ngóc chúi theo thân xe
   const add = (parent, g, mat, shadow = true) => {
     const mesh = new THREE.Mesh(g, mat);
     mesh.castShadow = shadow;
@@ -326,55 +294,63 @@ export function makeCar(index, { low = false } = {}) {
     return mesh;
   };
   add(body, geo.paint, paint);
-  add(body, geo.frontPaint, solid);
-  add(body, geo.rearPaint, trim);
   add(body, geo.carbon, m.carbon);
-  add(body, geo.black, m.black, false);
-  add(body, geo.metal, m.metal, false);
-  add(body, geo.halo, m.carbon);
-  const flap = new THREE.Group();
-  flap.position.set(-2.32, 1.0, 0);
-  add(flap, geo.flap, solid);
-  body.add(flap);
-  const nose = new THREE.Group();
-  nose.position.set(2.34, .3, 0);
-  add(nose, geo.frontFlap, solid);
-  body.add(nose);
+  add(body, geo.black, m.black);
+  add(body, geo.metal, m.metal);
+  add(body, geo.rim, trim, false);
 
-  // người lái: vai, mũ bảo hiểm và kính
-  const driver = new THREE.Group();
-  driver.position.set(-.12, .84, 0);
-  add(driver, new THREE.SphereGeometry(.165, 22, 16).scale(1.08, 1, .96), trim);
-  add(driver, new THREE.SphereGeometry(.169, 20, 8, -Math.PI * .32 + Math.PI, Math.PI * .64, Math.PI * .34, Math.PI * .2).scale(1.09, 1, .98), m.visor, false);
-  add(driver, new THREE.TorusGeometry(.163, .018, 8, 24).rotateX(Math.PI / 2).translate(0, .06, 0).scale(1.06, 1, .95), solid, false);
-  add(body, box(.2, .1, .46, -.2, .66, 0), m.black, false);
+  // cánh gió nhỏ sau đuôi, vểnh lên khi đang bứt tốc
+  const flap = new THREE.Group();
+  flap.position.set(-1.9, 1.17, 0);
+  add(flap, geo.wing, trim);
+  add(flap, geo.ends, solid, false);
+  body.add(flap);
+
+  const steering = new THREE.Group(), turn = new THREE.Group();
+  steering.position.set(.31, .98, 0);
+  steering.rotation.z = .55;
+  add(turn, geo.wheelRing, m.black, false);
+  steering.add(turn);
+  body.add(steering);
+
+  const driver = new THREE.Group(), head = new THREE.Group();
+  add(driver, geo.suit, solid);
+  add(driver, geo.gloves, m.white, false);
+  add(driver, geo.shoes, m.black, false);
+  head.position.set(-.46, 1.45, 0);
+  add(head, geo.skin, m.skin);
+  add(head, geo.helmet, trim);
+  add(head, geo.stripe, solid, false);
+  add(head, geo.white, m.white, false);
+  add(head, geo.pupil, m.black, false);
+  driver.add(head);
   body.add(driver);
 
-  // đèn đỏ sau đuôi: sáng lên khi đang gom điện hoặc đạp phanh
+  // đèn đỏ sau đuôi: sáng lên khi đạp phanh
   const lamp = new THREE.MeshStandardMaterial({ color: '#3a0505', emissive: '#ff1505', emissiveIntensity: 0 });
-  add(body, box(.05, .09, .12, -2.45, .28, 0), lamp, false);
+  add(body, box(.06, .12, .34, -1.71, .55, 0), lamp, false);
   group.add(body);
 
   // bóng tối sát gầm cho xe "dính" xuống đường cả khi máy yếu không đổ bóng thật
-  const shade = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 2.3).rotateX(-Math.PI / 2), contactShadow());
-  shade.position.set(.15, .025, 0);
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(4.9, 2.6).rotateX(-Math.PI / 2), contactShadow());
+  shade.position.set(0, .025, 0);
   shade.renderOrder = 1;
   group.add(shade);
 
   const heat = new THREE.MeshStandardMaterial({ color: team.trim, emissive: '#ff5a10', emissiveIntensity: 0, metalness: .4, roughness: .35 });
   const wheels = [];
-  for (const [x, side, kind] of [[1.9, 1, 'front'], [1.9, -1, 'front'], [-1.6, 1, 'rear'], [-1.6, -1, 'rear']]) {
+  for (const [x, side, kind] of [[1.4, 1, 'front'], [1.4, -1, 'front'], [-1.38, 1, 'rear'], [-1.38, -1, 'rear']]) {
     const w = geo.wheels[kind], steer = new THREE.Group(), spin = new THREE.Group();
-    steer.position.set(x, .36, side * (kind === 'front' ? .84 : .78));
+    steer.position.set(x, w.radius, side * .91);
     add(spin, w.tyre, m.tyre);
     add(spin, w.dish[side], m.rim, false);
     add(spin, w.ring, heat, false).position.z = side * (w.width / 2 - .028);
     steer.add(spin);
     group.add(steer);
-    wheels.push({ steer, spin, front: kind === 'front', side });
+    wheels.push({ steer, spin, front: kind === 'front', side, radius: w.radius });
   }
   return {
-    group, body, driver, flap, nose, wheels, lamp, heat, team, number,
+    group, body, driver, head, turn, flap, wheels, lamp, heat, team, number,
     dispose() { livery.dispose(); for (const x of [paint, solid, trim, lamp, heat]) x.dispose(); },
   };
 }
@@ -386,7 +362,7 @@ function contactShadow() {
     g.filter = 'blur(14px)';
     g.fillStyle = 'rgba(0,0,0,.75)';
     g.beginPath(); g.roundRect(34, 30, w - 68, h - 60, 26); g.fill();
-    for (const x of [58, 196]) for (const y of [30, 98]) { g.beginPath(); g.roundRect(x - 20, y - 12, 40, 24, 8); g.fill(); }
+    for (const x of [60, 196]) for (const y of [32, 96]) { g.beginPath(); g.roundRect(x - 22, y - 13, 44, 26, 8); g.fill(); }
   });
   shadowMat = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   return shadowMat;

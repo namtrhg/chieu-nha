@@ -74,7 +74,7 @@ export const GAMES = {
   // Trò không dùng bài: dice là lắc xúc xắc đặt cửa (baucua.js), board là đi quân trên bàn cờ (typhu.js)
   baucua: { name: 'Bầu cua', role: 'Cái', dice: true },
   chaos: { name: 'Chaos Race', role: '', race: true },
-  congthuc: { name: 'Đua Công Thức', role: '', race: true },
+  congthuc: { name: 'Đua Kart', role: '', race: true },
   typhu: { name: 'Cờ tỉ phú', role: '', board: true, seats: 6 },
 };
 

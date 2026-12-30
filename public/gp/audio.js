@@ -1,4 +1,4 @@
-// Tiếng xe công thức tổng hợp bằng WebAudio: máy V6 tăng áp, sang số, gió, rít lốp, rung gờ và xe chạy bên cạnh.
+// Tiếng xe đua tổng hợp bằng WebAudio: máy, sang số, gió, rít lốp, rung gờ và xe chạy bên cạnh.
 import { output, muffle, play } from '../sound.js';
 import { rpmOf } from '/shared/gp/car.js';
 

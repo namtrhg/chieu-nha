@@ -1,14 +1,19 @@
-// Một chặng Đua Công Thức trên máy chủ: xuất phát đèn, đếm vòng, va chạm, núp gió, hộp quà và đồ chọc nhau, xếp hạng.
+// Một chặng Đua Kart trên máy chủ: xuất phát đèn, đếm vòng, va chạm, núp gió, hộp quà và đồ chọc nhau, xếp hạng.
 // Cùng bộ hàm với Race của Chaos Race (input, tick, snapshot, own, results, drop...) nên phòng dùng chung một đường.
-import { KEY, TICK, driftLevel, newCar, step } from './car.js';
-import { rollItem } from './items.js';
+import { KEY, MAX_COINS, TICK, driftLevel, heightOf, newCar, step } from './car.js';
+import { ITEMS, rollItem } from './items.js';
 import { LAPS, pointAt, trackById } from './track.js';
 
 export const GP_COUNTDOWN = 130; // nhịp: 1,5s giới thiệu đường, 5 đèn đỏ, tắt đèn là chạy
 export const GP_TICKS = 5 * 60 * 20;
-export const FINISH_GRACE = 30 * 20; // người đầu về đích thì những người còn lại có chừng này
+export const FINISH_GRACE = 45 * 20; // người đầu về đích thì những người còn lại có chừng này
 const INPUT_QUEUE = 4;
 const BOX_BACK = 60; // nhịp: hộp bị nhặt thì chừng này sau mọc lại
+const COIN_BACK = 120;
+const ROLL = 30; // nhịp: hộp quà quay chừng này rồi mới ra món dùng được
+const COIN_LOSS = 3; // ăn đòn thì rơi chừng này xu
+const STAR = 7; // giây uống cà phê đậm
+const NOTICE = new Set(['wall', 'reset', 'rocket', 'stall', 'trick']); // chuyện của riêng một xe mà cả phòng nên biết
 const SAFE = 50; // nhịp: vừa ăn đòn xong thì được tha chừng này
 const PEEL_TICKS = 40 * 20;
 const RADIUS = 1.05, NOSE = 1.45; // mỗi xe là hai vòng tròn, trước và sau
@@ -33,6 +38,7 @@ export class GpRace {
     this.racers = new Map();
     this.random = random;
     this.boxes = this.track.boxes.map(() => -Infinity); // nhịp mà hộp mọc lại; số nhịp lúc đếm đèn là số âm
+    this.coins = this.track.coins.map(() => -Infinity);
     this.objects = []; // vỏ dưa nằm trên đường và dép đang bay
     this.nextId = 1;
     // bốc thăm vị trí xuất phát
@@ -45,7 +51,7 @@ export class GpRace {
       this.racers.set(e.id, {
         ...e, car, queue: [], last: { k: 0, a: null }, ack: 0, seen: 0, left: false, gone: false,
         lap: 0, place: null, finishTick: null, lapFrom: 0, lapTime: null, best: null, half: true, top: 0, hits: 0, tow: 0,
-        item: null, wasUse: 0, safe: 0, zaps: 0,
+        item: null, uses: 0, roll: 0, wasUse: 0, safe: 0, zaps: 0,
       });
     });
   }
@@ -87,13 +93,14 @@ export class GpRace {
       if (p.safe) p.safe--;
       if (live && !p.place && input.k & KEY.item && !p.wasUse) this.use(p);
       p.wasUse = input.k & KEY.item;
-      for (const event of step(p.car, input, this.track, { live, tow: p.tow, pace: this.pace(p) })) if (event === 'wall' || event === 'reset') this.emit(event, p);
+      for (const event of step(p.car, input, this.track, { live, tow: p.tow, pace: this.pace(p) })) if (NOTICE.has(event)) this.emit(event, p);
       if (live) this.count(p, before);
     }
     this.collide(cars);
     this.air(cars);
     if (!live) return;
     this.pickUp(cars);
+    this.takeCoins(cars);
     this.stepObjects(cars);
     const running = cars.filter((p) => !p.place && !p.gone);
     if (!cars.length || !running.length || this.n >= this.ticks || (this.firstAt !== null && this.n - this.firstAt >= FINISH_GRACE)) this.over = true;
@@ -119,22 +126,40 @@ export class GpRace {
     const { boxes } = this.track;
     for (const p of cars) {
       if (p.item || p.place || p.gone) continue;
-      const i = boxes.findIndex((box, n) => this.boxes[n] <= this.n && Math.abs(this.gap(box.s, p.car.s)) < 3 && Math.abs(p.car.d - box.d) < 1.7);
+      const i = boxes.findIndex((box, n) => this.boxes[n] <= this.n && Math.abs(this.gap(box.s, p.car.s)) < 3 && Math.abs(p.car.d - box.d) < 1.9);
       if (i < 0) continue;
       const order = this.standing().filter((q) => !q.left);
       p.item = rollItem(order.length > 1 ? order.indexOf(p) / (order.length - 1) : .5, this.random());
+      p.uses = ITEMS[p.item].uses ?? 1;
+      p.roll = this.n + ROLL;
       this.boxes[i] = this.n + BOX_BACK;
       this.emit('pickup', p, p.item);
     }
   }
 
+  takeCoins(cars) {
+    const { coins } = this.track;
+    for (const p of cars) {
+      if (p.place || p.gone || heightOf(p.car) > 1) continue;
+      for (let i = 0; i < coins.length; i++) {
+        const coin = coins[i];
+        if (this.coins[i] > this.n || Math.abs(p.car.d - coin.d) > 1.8 || Math.abs(this.gap(coin.s, p.car.s)) > 2.6) continue;
+        this.coins[i] = this.n + COIN_BACK;
+        p.car.coins = Math.min(MAX_COINS, p.car.coins + 1);
+        this.emit('coin', p);
+      }
+    }
+  }
+
   use(p) {
     const { item, car } = p;
-    if (!item || car.spin > 0) return;
-    p.item = null;
+    if (!item || car.spin > 0 || this.n < p.roll) return;
+    if (--p.uses <= 0) p.item = null;
     this.emit('use', p, item);
-    if (item === 'ot') { car.turbo = Math.max(car.turbo, 1.8); car.nitro = Math.min(1, car.nitro + .25); }
+    if (item === 'ot' || item === 'ot3') car.turbo = Math.max(car.turbo, 1.5);
     else if (item === 'non') car.shield = 9;
+    else if (item === 'cf') { car.star = STAR; car.slow = 0; }
+    else if (item === 'xu') car.coins = Math.min(MAX_COINS, car.coins + 3);
     else if (item === 'loa') {
       for (const q of this.active()) if (q !== p && this.progress(q) > this.progress(p)) this.zap(q, p, 'loa');
     } else if (item === 'dua') {
@@ -144,14 +169,15 @@ export class GpRace {
     }
   }
 
-  /** Ăn đòn: có nón thì đỡ được, không thì quay mòng mòng (loa thì chỉ bị chậm). */
+  /** Ăn đòn: có nón thì đỡ được, không thì quay mòng mòng (loa thì chỉ bị chậm) và rơi xu. Đang phê cà phê thì không sao. */
   zap(p, by, kind) {
     const { car } = p;
-    if (p.place || p.safe) return;
+    if (p.place || p.safe || car.star > 0) return;
     if (car.shield > 0) { car.shield = 0; p.safe = SAFE / 2; this.emit('block', p, kind); return; }
     if (kind === 'loa') car.slow = 2.4;
     else car.spin = 1.1;
     car.drift = car.charge = car.turbo = 0;
+    car.coins = Math.max(0, car.coins - COIN_LOSS);
     p.safe = SAFE;
     if (by && by !== p) by.zaps++;
     this.emit(`hit:${kind}`, p, by?.id);
@@ -173,7 +199,7 @@ export class GpRace {
         if (target) o.d += Math.max(-.6, Math.min(.6, target.car.d - o.d));
       }
       const hit = cars.find((p) => {
-        if (p.place || (p.id === o.owner && (o.kind === 'dep' || this.n < o.born + 30))) return false;
+        if (p.place || heightOf(p.car) > 1 || (p.id === o.owner && (o.kind === 'dep' || this.n < o.born + 30))) return false;
         const behind = this.gap(p.car.s, o.s);
         return behind > -(o.kind === 'dep' ? swept : 2.6) - 1 && behind < 2.6 && Math.abs(p.car.d - o.d) < 2.2;
       });
@@ -226,7 +252,7 @@ export class GpRace {
     for (let i = 0; i < cars.length; i++) {
       for (let j = i + 1; j < cars.length; j++) {
         const a = cars[i].car, b = cars[j].car;
-        if (Math.abs(a.x - b.x) > 6 || Math.abs(a.y - b.y) > 6) continue;
+        if (Math.abs(a.x - b.x) > 6 || Math.abs(a.y - b.y) > 6 || Math.abs(heightOf(a) - heightOf(b)) > 1.2) continue;
         let hit = null, deep = 0;
         for (const [ax, ay] of ends(a)) for (const [bx, by] of ends(b)) {
           const d = Math.hypot(bx - ax, by - ay), over = RADIUS * 2 - d;
@@ -234,6 +260,8 @@ export class GpRace {
         }
         if (!hit) continue;
         const [nx, ny] = hit;
+        if (a.star > 0 && !(b.star > 0)) this.zap(cars[j], cars[i], 'cf');
+        if (b.star > 0 && !(a.star > 0)) this.zap(cars[i], cars[j], 'cf');
         a.x -= nx * deep / 2; a.y -= ny * deep / 2; b.x += nx * deep / 2; b.y += ny * deep / 2;
         const va = speed(a), vb = speed(b), closing = (va[0] - vb[0]) * nx + (va[1] - vb[1]) * ny;
         if (closing <= 0) continue;
@@ -253,7 +281,7 @@ export class GpRace {
     }
   }
 
-  /** Núp gió: chạy sau xe khác thì nhanh hơn và nitro đầy lại. */
+  /** Núp gió: chạy sau xe khác thì nhanh hơn. */
   air(cars) {
     const { length } = this.track;
     for (const p of cars) {
@@ -283,11 +311,12 @@ export class GpRace {
       p: this.active().map((p) => {
         const c = p.car;
         const level = driftLevel(c);
-        const flags = (c.brake ? 1 : 0) | (c.boost || c.turbo > 0 ? 2 : 0) | (c.shield > 0 ? 4 : 0) | (c.off > 1 ? 8 : 0) | (c.slide ? 16 : 0) | (p.place ? 32 : 0) | (p.gone ? 64 : 0)
-          | (c.gas ? 128 : 0) | (c.spin > 0 ? 256 : 0) | (c.slow > 0 ? 512 : 0) | (level === 1 ? 1024 : 0) | (level === 2 ? 2048 : 0);
-        return [p.id, round(c.x), round(c.y), round(c.h), round(c.u), round(c.st), flags, p.lap, round(c.s), c.gear, p.place ?? 0];
+        const flags = (c.brake ? 1 : 0) | (c.turbo > 0 ? 2 : 0) | (c.shield > 0 ? 4 : 0) | (c.off > 1 ? 8 : 0) | (c.slide ? 16 : 0) | (p.place ? 32 : 0) | (p.gone ? 64 : 0)
+          | (c.gas ? 128 : 0) | (c.spin > 0 ? 256 : 0) | (c.slow > 0 ? 512 : 0) | (level === 1 ? 1024 : 0) | (level === 2 ? 2048 : 0) | (level === 3 ? 4096 : 0) | (c.star > 0 ? 8192 : 0) | (c.trick ? 16384 : 0);
+        return [p.id, round(c.x), round(c.y), round(c.h), round(c.u), round(c.st), flags, p.lap, round(c.s), c.gear, p.place ?? 0, round(heightOf(c))];
       }),
       bx: this.boxes.map((at) => (at > this.n ? '0' : '1')).join(''),
+      cx: this.coins.map((at) => (at > this.n ? '0' : '1')).join(''),
       o: this.objects.map((o) => {
         const at = pointAt(this.track, o.s, o.d);
         return [o.id, o.kind, round(at.x), round(at.y), round(at.h)];
@@ -299,7 +328,7 @@ export class GpRace {
   /** Phần riêng của một người: đủ để máy họ đoán tiếp từ đúng chỗ máy chủ đang đứng. */
   own(id) {
     const p = this.racers.get(id);
-    return p && !p.left ? { ack: p.ack, car: p.car, item: p.item, tow: p.tow, from: round(p.lapFrom), lapTime: p.lapTime, best: p.best } : null;
+    return p && !p.left ? { ack: p.ack, car: p.car, item: p.item, uses: p.uses, roll: Math.max(0, p.roll - this.n), tow: p.tow, from: round(p.lapFrom), lapTime: p.lapTime, best: p.best } : null;
   }
 
   /** Bảng xếp hạng cuối chặng, kèm điểm và mấy kỷ lục. */

@@ -1,18 +1,40 @@
 // Cảnh quanh đường đua: mặt nhựa, gờ, sỏi, rào, khán đài, nhà pit, giàn đèn, cây, núi, biển. Tất cả vẽ bằng mã.
-// Toạ độ của luật (x, y) đặt lên mặt đất thành (X, Z); độ cao là Y.
+// Toạ độ của luật (x, y) đặt lên mặt đất thành (X, Z); độ cao là Y. Đồ trang trí riêng của từng đường ở themes.js.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HALF, KERB, pointAt } from '/shared/gp/track.js';
 import { gridSlot } from '/shared/gp/race.js';
+import { DECOR } from './themes.js';
 
 export const THEMES = {
   noon: {
     zenith: '#2f6fc4', horizon: '#bcd8ef', sun: '#fff1d8', elevation: 48, azimuth: -35, sunPower: 3.1,
     skyLight: '#cfe2ff', groundLight: '#6f6a4c', ambient: .75, cloud: .42, exposure: 1, grass: ['#3f7a2b', '#4c8a33'],
+    floor: '#5d6152', hills: [['#2f5236', '#6f9462'], ['#557896', '#93b0c8']],
   },
   dusk: {
     zenith: '#2c3f7e', horizon: '#ffb06a', sun: '#ffb45e', elevation: 13, azimuth: 150, sunPower: 3.4,
     skyLight: '#ffd2a8', groundLight: '#4d3b38', ambient: .7, cloud: .55, exposure: 1.05, grass: ['#557028', '#647f2e'],
+    floor: '#3b3330', hills: [['#28351f', '#6b6a42'], ['#383558', '#8a6f86']],
+  },
+  night: {
+    zenith: '#070b22', horizon: '#3b2a5e', sun: '#c9d6ff', elevation: 38, azimuth: -60, sunPower: 1.5,
+    skyLight: '#a9b8ff', groundLight: '#7a4a52', ambient: 1.15, cloud: .16, exposure: 1.12, grass: ['#26342e', '#2f4037'],
+    floor: '#2a2530', hills: [['#12162c', '#232a4c'], ['#1b1a3a', '#34305c']],
+  },
+  snow: {
+    zenith: '#4d86c9', horizon: '#dcebf7', sun: '#fff6ea', elevation: 30, azimuth: 40, sunPower: 2.2,
+    skyLight: '#dbe9ff', groundLight: '#9fb0c4', ambient: .75, cloud: .5, exposure: .9, grass: ['#d9e4ee', '#e8eff6'],
+    floor: '#b9c6d4', hills: [['#5d7590', '#f4f8ff'], ['#7f9ab8', '#ffffff']],
+    blades: ['rgba(150,175,205,.4)', 'rgba(255,255,255,.7)', 'rgba(175,195,220,.35)', 'rgba(255,255,255,.55)'],
+    patch: [[.9, .93, .98], [1.08, 1.08, 1.08]], gravel: '#e4ecf6',
+  },
+  volcano: {
+    zenith: '#140d24', horizon: '#8a3a34', sun: '#ffc09a', elevation: 34, azimuth: 120, sunPower: 2.1,
+    skyLight: '#b9b0d8', groundLight: '#5a2a1c', ambient: .95, cloud: .62, exposure: 1.08, grass: ['#272224', '#302a2c'],
+    floor: '#241a18', hills: [['#140e10', '#3a2426'], ['#261620', '#55303a']],
+    blades: ['rgba(8,5,4,.6)', 'rgba(120,100,95,.3)', 'rgba(20,14,12,.55)', 'rgba(150,70,40,.2)'],
+    patch: [[.72, .7, .7], [1.3, 1.22, 1.16]], gravel: '#6a5752',
   },
 };
 
@@ -56,7 +78,7 @@ export function makeSky(theme) {
 }
 
 // ---------- ảnh bề mặt vẽ bằng mã ----------
-function paint(w, h, draw, { repeat = true, srgb = true } = {}) {
+export function paint(w, h, draw, { repeat = true, srgb = true } = {}) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -82,10 +104,10 @@ const asphaltTexture = () => paint(512, 512, (g, w, h) => {
   speckle(g, w, h, 42000, ['#3f4145', '#515358', '#434549', '#4c4e53'], .8, 1.8);
   speckle(g, w, h, 1400, ['#6c6e74', '#2f3034'], 1, 1.8);
 });
-const grassTexture = ([a, b]) => paint(512, 512, (g, w, h) => {
+const BLADES = ['rgba(20,45,10,.45)', 'rgba(150,180,75,.32)', 'rgba(55,95,28,.55)', 'rgba(135,122,55,.28)'];
+const grassTexture = ([a, b], blades = BLADES) => paint(512, 512, (g, w, h) => {
   g.fillStyle = a; g.fillRect(0, 0, w, h);
   g.fillStyle = b; g.fillRect(0, 0, w, h / 2); // vệt cắt cỏ
-  const blades = ['rgba(20,45,10,.45)', 'rgba(150,180,75,.32)', 'rgba(55,95,28,.55)', 'rgba(135,122,55,.28)'];
   g.lineWidth = 1.4;
   for (let i = 0; i < 9000; i++) {
     const x = Math.random() * w, y = Math.random() * h;
@@ -289,13 +311,13 @@ diffuseColor.rgb *= mix(${tint(dark)}, ${tint(light)}, gNoise(vGround * 0.031) *
   const shore = bounds.y0 - 70;
 
   // mặt đất
-  const grass = tex(grassTexture(theme.grass));
+  const grass = tex(grassTexture(theme.grass, theme.blades));
   const north = sea ? shore : bounds.y0 - 900;
   const ground = new THREE.PlaneGeometry(2400, bounds.y1 + 900 - north).rotateX(-Math.PI / 2);
   ground.translate((bounds.x0 + bounds.x1) / 2, -.06, (north + bounds.y1 + 900) / 2);
   const uv = ground.attributes.uv, gp = ground.attributes.position;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, gp.getX(i) / 14, gp.getZ(i) / 14);
-  const lawn = () => patchy(std({ map: grass, roughness: 1 }), [.66, .74, .6], [1.34, 1.24, 1.02]);
+  const lawn = () => patchy(std({ map: grass, roughness: 1 }), ...(theme.patch ?? [[.66, .74, .6], [1.34, 1.24, 1.02]]));
   add(ground, lawn());
 
   // mặt nhựa, vệt cao su trên đường chạy đẹp, hai vạch biên
@@ -311,7 +333,7 @@ diffuseColor.rgb *= mix(${tint(dark)}, ${tint(light)}, gNoise(vGround * 0.031) *
   add(ribbon(track, () => -HALF - KERB, () => -HALF, .022, { vl: 3, only: (p) => p.kerb }), kerb);
   add(ribbon(track, () => HALF, () => HALF + KERB, .022, { vl: 3, only: (p) => p.kerb }), kerb);
   const verge = lawn();
-  const gravel = std({ map: tex(gravelTexture()), roughness: 1 });
+  const gravel = std({ map: tex(gravelTexture()), color: theme.gravel ?? '#ffffff', roughness: 1 });
   add(ribbon(track, (p) => -p.wallL - .5, () => -HALF, -.004, { uw: 14, vl: 14, only: (p) => !p.gravelL }), verge);
   add(ribbon(track, () => HALF, (p) => p.wallR + .5, -.004, { uw: 14, vl: 14, only: (p) => !p.gravelR }), verge);
   add(ribbon(track, (p) => -p.wallL - .5, () => -HALF, -.002, { uw: 5, vl: 5, only: (p) => p.gravelL }), gravel);
@@ -399,7 +421,7 @@ diffuseColor.rgb *= mix(${tint(dark)}, ${tint(light)}, gNoise(vGround * 0.031) *
   }
   for (const side of [-1, 1]) add(new THREE.CylinderGeometry(.22, .28, 7, 12).translate(0, 3.5, side * (HALF + 1.7)), steel, { cast: true, parent: gantry });
   add(new THREE.BoxGeometry(.5, .75, HALF * 2 + 3.9).translate(0, 6.75, 0), steel, { cast: true, parent: gantry });
-  const banner = std({ map: tex(textTexture('ĐUA CÔNG THỨC  •  ' + track.name.toUpperCase(), '#c8102e', '#fff', 1024, 96, 54)), emissive: '#ffffff', emissiveIntensity: .12 });
+  const banner = std({ map: tex(textTexture('ĐUA KART  •  ' + track.name.toUpperCase(), '#c8102e', '#fff', 1024, 96, 54)), emissive: '#ffffff', emissiveIntensity: .12 });
   banner.emissiveMap = banner.map;
   const face = add(new THREE.PlaneGeometry(HALF * 2, 1.2), banner, { parent: gantry });
   face.position.set(-.27, 7.65, 0); face.rotation.y = -Math.PI / 2;
@@ -581,7 +603,9 @@ diffuseColor.rgb *= mix(${tint(dark)}, ${tint(light)}, gNoise(vGround * 0.031) *
   };
   const bark = std({ color: '#5d432c', roughness: 1 });
   const leaf = std({ map: tex(leavesTexture()), vertexColors: true, alphaTest: .4, alphaToCoverage: true, roughness: .95 });
-  const trees = scatter(low ? 220 : 620, 130);
+  // ba đường sau có cây cỏ riêng, xem themes.js
+  const decor = DECOR[track.sky];
+  const trees = decor ? [] : scatter(low ? 220 : 620, 130);
   const trunk = new THREE.CylinderGeometry(.18, .3, 2.6, 6).translate(0, 1.3, 0);
   const crown = foliage(low ? 16 : 30, 2.3, 1.9, 3.8, low ? 1.05 : .85);
   // thân và tán phải cùng cỡ cùng hướng nên bốc số một lần cho mỗi cây
@@ -633,7 +657,7 @@ diffuseColor.rgb *= mix(${tint(dark)}, ${tint(light)}, gNoise(vGround * 0.031) *
     for (let i = 0; i < palms.length; i++) { stems.getMatrixAt(i, m); tops.setMatrixAt(i, m); }
     tops.castShadow = !low;
     group.add(tops);
-  } else {
+  } else if (track.sky === 'dusk') {
     // nương cà phê thành hàng
     const spots = [];
     for (let x = bounds.x0 - 90; x < bounds.x1 + 90; x += 4.5) {
@@ -685,13 +709,13 @@ diffuseColor.rgb *= mix(${tint(dark)}, ${tint(light)}, gNoise(vGround * 0.031) *
     geo.computeVertexNormals();
     add(geo, std({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), { receive: false });
   };
-  const late = track.sky === 'dusk';
-  range(720, 120, late ? '#28351f' : '#2f5236', late ? '#6b6a42' : '#6f9462', 11);
-  range(980, 215, late ? '#383558' : '#557896', late ? '#8a6f86' : '#93b0c8', 29);
+  range(720, 120, ...theme.hills[0], 11);
+  range(980, 215, ...theme.hills[1], 29);
+  decor?.({ track, group, add, std, tex, paint, random, near, bounds, taken, scatter, instances, animated, low });
 
   return {
     group, theme, lamps,
-    update(t) { for (const fn of animated) fn(t); },
+    update(t, at) { for (const fn of animated) fn(t, at); },
     dispose() {
       group.traverse((o) => {
         o.geometry?.dispose();

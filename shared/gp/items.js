@@ -2,16 +2,19 @@
 
 export const ITEMS = {
   ot: { name: 'Ớt hiểm', icon: '🌶️', hint: 'bứt tốc' },
+  ot3: { name: 'Chùm ớt', icon: '🌶️', hint: 'bứt tốc ba lần', uses: 3 },
   dep: { name: 'Dép bay', icon: '🩴', hint: 'ném xe phía trước' },
   dua: { name: 'Vỏ dưa', icon: '🍉', hint: 'thả lại phía sau' },
   non: { name: 'Nón bảo hiểm', icon: '⛑️', hint: 'đỡ một đòn' },
+  cf: { name: 'Cà phê đậm', icon: '☕', hint: 'bất tử, chạy nhanh, tông ai người đó văng' },
   loa: { name: 'Loa phường', icon: '📢', hint: 'mọi xe phía trước chậm lại' },
+  xu: { name: 'Túi xu', icon: '💰', hint: 'thêm 3 xu' },
 };
 
 const ODDS = {
-  lead: { dua: .45, non: .3, ot: .2, dep: .05 },
-  mid: { ot: .3, dep: .35, dua: .15, non: .15, loa: .05 },
-  back: { ot: .4, dep: .3, loa: .2, non: .1 },
+  lead: { dua: .4, xu: .25, non: .2, ot: .1, dep: .05 },
+  mid: { ot: .25, dep: .3, dua: .15, non: .1, ot3: .15, loa: .05 },
+  back: { ot3: .35, cf: .2, dep: .2, loa: .15, ot: .1 },
 };
 
 /** share: 0 đang dẫn, 1 đang bét. r: số ngẫu nhiên 0..1. */

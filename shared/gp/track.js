@@ -1,13 +1,14 @@
-// Đường đua của trò Đua Công Thức. Máy chủ và trình duyệt dựng từ cùng một danh sách điểm nên khớp nhau từng mét.
+// Đường đua của trò Đua Kart. Máy chủ và trình duyệt dựng từ cùng một danh sách điểm nên khớp nhau từng mét.
 // Toạ độ tính bằng mét, nhìn từ trên xuống: x sang phải, y xuống dưới. Lệch ngang dương là bên phải tay lái.
 
-export const WIDTH = 14; // bề rộng mặt đường
+export const WIDTH = 16; // bề rộng mặt đường
 export const HALF = WIDTH / 2;
 export const KERB = 1.5; // bề rộng gờ sơn đỏ trắng ở khúc cua
 export const LAPS = 3;
-const TURN = 1.35;  // rad/s: xe ôm cua thường (không drift) quay được chừng này
-const BRAKING = 40; // m/s²: phanh dè dặt, để máy đua và trợ phanh phanh sớm một chút
-export const BOX_LANES = [-4.5, -1.5, 1.5, 4.5]; // mỗi hàng hộp quà có bốn hộp
+const TURN = 2;     // rad/s: xe ôm cua thường (không drift) quay được chừng này
+const BRAKING = 30; // m/s²: phanh dè dặt, để máy đua phanh sớm một chút
+export const BOX_LANES = [-5.2, -1.75, 1.75, 5.2]; // mỗi hàng hộp quà có bốn hộp
+const COINS_PER_ROW = 4, COIN_GAP = 7; // mét giữa hai xu trong một hàng
 const STEP = 2; // khoảng cách giữa hai điểm lấy mẫu
 
 export const CIRCUITS = {
@@ -16,12 +17,40 @@ export const CIRCUITS = {
     points: [[-190, 0], [-30, 0], [130, 0], [250, 4], [318, 36], [322, 100], [272, 134], [204, 142], [170, 190], [196, 246], [240, 300], [214, 358], [132, 374], [60, 348], [14, 292], [-52, 262], [-126, 280], [-192, 336], [-276, 362], [-346, 334], [-358, 264], [-306, 222], [-238, 196], [-236, 140], [-300, 112], [-356, 74], [-346, 20], [-284, 1]],
     pads: [[.07, 0], [.3, -3], [.47, 3], [.74, 0]], // vạch tăng tốc: [tỉ lệ vòng, lệch ngang]
     boxes: [.15, .39, .62, .86], // hàng hộp quà, theo tỉ lệ vòng
+    jumps: [.115, .65], // bục nhảy, theo tỉ lệ vòng
+    coins: [[.045, 3], [.22, -3], [.34, 0], [.53, 4], [.7, -3], [.9, 0]], // hàng xu: [tỉ lệ vòng, lệch ngang]
   },
   doi: {
     name: 'Đồi Cà Phê', blurb: 'Nắng chiều trên cao nguyên, cua nối cua, ít chỗ thở.', sky: 'dusk',
     points: [[-160, 0], [0, 0], [160, 0], [268, -2], [336, -38], [352, -110], [310, -162], [236, -164], [170, -146], [118, -176], [124, -236], [160, -292], [128, -346], [52, -356], [-14, -316], [-40, -248], [-96, -220], [-160, -240], [-218, -292], [-296, -312], [-360, -268], [-366, -190], [-326, -142], [-294, -100], [-314, -50], [-292, -10], [-240, 2]],
     pads: [[.08, 0], [.33, 3], [.55, -3], [.8, 0]],
     boxes: [.16, .41, .66, .9],
+    jumps: [.12, .975],
+    coins: [[.04, -3], [.24, 3], [.37, 0], [.5, -4], [.73, 3], [.86, 0]],
+  },
+  cho: {
+    name: 'Chợ Đêm', blurb: 'Đèn lồng đỏ, sạp hàng sáng trưng, đường ngắn mà chen nhau.', sky: 'night',
+    points: [[-198, 0], [-44, 0], [121, 0], [209, 7], [240, 44], [244, 130], [216, 172], [143, 180], [108, 211], [106, 279], [73, 319], [-11, 323], [-53, 295], [-62, 224], [-97, 189], [-167, 194], [-200, 229], [-209, 306], [-251, 339], [-330, 332], [-367, 293], [-370, 187], [-367, 90], [-348, 26], [-288, 2]],
+    pads: [[.06, 0], [.31, 3], [.56, -3], [.775, 0]],
+    boxes: [.16, .42, .66, .9],
+    jumps: [.12, .835],
+    coins: [[.04, -3], [.23, 3], [.36, 0], [.5, -4], [.72, 3], [.94, 0]],
+  },
+  tuyet: {
+    name: 'Đỉnh Tuyết', blurb: 'Thông phủ trắng, cua dài trên đỉnh núi, gió lạnh.', sky: 'snow',
+    points: [[-170, 0], [0, 0], [170, 0], [246, -14], [272, -72], [234, -118], [150, -124], [46, -126], [4, -166], [32, -214], [110, -218], [222, -222], [282, -262], [276, -326], [218, -356], [80, -350], [-18, -316], [-76, -262], [-134, -252], [-204, -300], [-288, -310], [-344, -262], [-328, -198], [-268, -176], [-221, -130], [-250, -80], [-314, -70], [-328, -32], [-292, -2]],
+    pads: [[.07, 0], [.27, -3], [.47, 3], [.8, 0]],
+    boxes: [.15, .39, .63, .87],
+    jumps: [.11, .565],
+    coins: [[.04, 3], [.2, -3], [.34, 0], [.5, 4], [.74, -3], [.93, 0]],
+  },
+  lua: {
+    name: 'Núi Lửa', blurb: 'Đá đen, dung nham, cua gấp liên tiếp. Đường khó nhất.', sky: 'volcano',
+    points: [[-120, 0], [40, 0], [190, 0], [300, 20], [356, 84], [350, 190], [306, 240], [244, 238], [214, 196], [190, 156], [136, 160], [76, 190], [46, 250], [76, 306], [92, 368], [60, 424], [-20, 438], [-104, 420], [-140, 372], [-142, 306], [-178, 272], [-234, 286], [-290, 320], [-358, 308], [-396, 246], [-372, 184], [-311, 168], [-300, 124], [-346, 82], [-350, 34], [-288, 4], [-220, 0]],
+    pads: [[.07, 0], [.3, 3], [.5, -3], [.77, 0]],
+    boxes: [.16, .4, .64, .89],
+    jumps: [.115, .555],
+    coins: [[.04, -3], [.22, 3], [.35, 0], [.47, -4], [.72, 3], [.95, 0]],
   },
 };
 export const CIRCUIT_IDS = Object.keys(CIRCUITS);
@@ -152,7 +181,9 @@ function build(id) {
   }
   const pads = def.pads.map(([f, d]) => ({ s: f * length, d }));
   const boxes = def.boxes.flatMap((f) => BOX_LANES.map((d) => ({ s: f * length, d })));
-  return { id, ...def, samples, length, ds, n, pads, boxes };
+  const jumps = def.jumps.map((f) => ({ s: f * length }));
+  const coins = def.coins.flatMap(([f, d]) => Array.from({ length: COINS_PER_ROW }, (_, i) => ({ s: (f * length + i * COIN_GAP) % length, d })));
+  return { id, ...def, samples, length, ds, n, pads, boxes, jumps, coins };
 }
 
 const cache = new Map();
